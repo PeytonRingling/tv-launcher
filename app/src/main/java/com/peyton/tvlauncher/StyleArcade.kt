@@ -61,7 +61,8 @@ fun ArcadeHome(env: HomeEnv) {
 
   Box(Modifier.fillMaxSize().background(Color(0xFF0D0716)).testTag("style-arcade").onPreviewKeyEvent { e ->
     lastKey = e.nativeKeyEvent.eventTime + 1
-    if (attract && e.nativeKeyEvent.action == NKey.ACTION_DOWN) { attract = false; true } else false
+    // The first navigation key only wakes the cabinet; anything else (volume, app buttons) wakes it and passes through.
+    if (attract && e.nativeKeyEvent.action == NKey.ACTION_DOWN) { attract = false; RemoteKeys.isNav(e.nativeKeyEvent.keyCode) } else false
   }) {
     // ---------------- cabinet side art + bezel (static layer)
     Box(Modifier.fillMaxSize().graphicsLayer().drawWithCache {

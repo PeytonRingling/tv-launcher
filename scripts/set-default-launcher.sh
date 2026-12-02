@@ -2,6 +2,8 @@
 # Makes TV Launcher the Home screen on a (Hisense) Google TV.
 #   TV=192.168.x.x ./set-default-launcher.sh                  # soft: set as home activity only
 #   TV=192.168.x.x ./set-default-launcher.sh --disable-stock  # also disable Google TV's launcher (most reliable on Hisense)
+#     Note: with Google TV's launcher disabled, most remote app buttons (YouTube, Prime, sometimes Netflix) stop working.
+#     See docs/REMOTE_KEYS.md.
 # Undo with ./restore-stock-launcher.sh
 cd "$(dirname "$0")"; . ./_common.sh
 ME=com.peyton.tvlauncher/.MainActivity

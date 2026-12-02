@@ -24,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Test
@@ -791,6 +792,63 @@ class ScreensTest {
     assertEquals("com.google.android.youtube.tv", st.menuFor?.pkg)
     st.menuFor = null; rule.mainClock.advanceTimeBy(600)
     assertEquals("focus restored after the overlay", "space:com.google.android.youtube.tv", focusedTag())
+  }
+
+  // ======================= Remote keys (v4.5) =======================
+  /** Keys that reach the root without being consumed (recorded on the way back up). */
+  private fun bubbling(st: LauncherState): MutableList<Int> {
+    val seen = mutableListOf<Int>()
+    rule.mainClock.autoAdvance = false
+    rule.setContent {
+      Box(Modifier.fillMaxSize().onKeyEvent { e -> if (e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) seen += e.nativeKeyEvent.keyCode; false }) { LauncherRoot(st, actions) }
+    }
+    settle(4)
+    return seen
+  }
+  private fun press(code: Int) { rule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key(code)) }; rule.mainClock.advanceTimeBy(100) }
+
+  /** Minimal layout: a key that reveals the hidden dock is used up only if it's a navigation key. */
+  @Test fun minimalDockRevealPassesVolumeAndAppButtons() {
+    val st = state(); st.changeLayout(HomeLayout.MINIMAL)
+    val seen = bubbling(st)
+    rule.mainClock.advanceTimeBy(7000)   // dock hides after 6 s
+    press(android.view.KeyEvent.KEYCODE_VOLUME_UP)
+    assertTrue("volume reached Android", android.view.KeyEvent.KEYCODE_VOLUME_UP in seen)
+    rule.mainClock.advanceTimeBy(7000)
+    press(android.view.KeyEvent.KEYCODE_PROG_RED)
+    assertTrue("app button reached Android", android.view.KeyEvent.KEYCODE_PROG_RED in seen)
+  }
+
+  /** Arcade attract screen: an app button or volume wakes the cabinet and still reaches Android. */
+  @Test fun arcadeAttractPassesNonNavigationKeys() {
+    val st = styleState(HomeLayout.ARCADE)
+    val seen = bubbling(st)
+    rule.mainClock.advanceTimeBy(26_000); rule.mainClock.advanceTimeBy(700)
+    press(android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+    assertTrue(android.view.KeyEvent.KEYCODE_VOLUME_DOWN in seen)
+    assertEquals("focus didn't move", "arcade:com.google.android.youtube.tv", focusedTag())
+  }
+
+  @Test fun remoteKeyTestScreen() {
+    val st = state()
+    st.lastKey = KeySeen(android.view.KeyEvent.KEYCODE_STEM_1, 470, "SmartRC Consumer Control", 0)
+    st.lastBindable = st.lastKey
+    st.bindKey(RemoteKeys.ButtonId("k190"), "com.google.android.youtube.tv")
+    shot("../remote/R1_remote_key_test", st) { it.screen = Screen.REMOTE_KEYS }
+  }
+  @Test fun remoteKeyPicker() {
+    val st = state()
+    st.lastKey = KeySeen(android.view.KeyEvent.KEYCODE_STEM_1, 470, "SmartRC Consumer Control", 0); st.lastBindable = st.lastKey
+    shot("../remote/R2_pick_app_for_button", st) { it.screen = Screen.REMOTE_KEYS; it.remotePick = true }
+  }
+  @Test fun remoteKeyEmpty() = shot("../remote/R0_remote_key_test_first_open", state()) { it.screen = Screen.REMOTE_KEYS }
+  @Test fun settingsRemoteSection() {
+    val st = state()
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
+    st.screen = Screen.SETTINGS; settle(3)
+    rule.onAllNodesWithText("Remote key test")[0].performScrollTo(); settle(2)
+    rule.onRoot().captureRoboImage("../screens/remote/R3_settings_remote_section.png")
   }
 }
 

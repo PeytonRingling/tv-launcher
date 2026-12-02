@@ -145,7 +145,11 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
     if (layout == HomeLayout.MINIMAL && !overlay) {
       if (n.keyCode == swallow[0]) { if (n.action == NKey.ACTION_UP) swallow[0] = -1; return@onPreviewKeyEvent true }
       poke++
-      if (!dockWanted && n.action == NKey.ACTION_DOWN && n.keyCode != NKey.KEYCODE_BACK) { dockWanted = true; swallow[0] = n.keyCode; return@onPreviewKeyEvent true }
+      // Any key reveals the dock, but only a navigation key is used up doing it (volume, app buttons... pass through).
+      if (!dockWanted && n.action == NKey.ACTION_DOWN) {
+        dockWanted = true
+        if (RemoteKeys.isNav(n.keyCode) && n.keyCode != NKey.KEYCODE_BACK) { swallow[0] = n.keyCode; return@onPreviewKeyEvent true }
+      }
     }
     // Held D-pad: pace auto-repeat to the focus animation (~9 steps/s) so scrolling glides instead of stuttering.
     if (n.action == NKey.ACTION_DOWN && n.repeatCount > 0 && n.keyCode in NKey.KEYCODE_DPAD_UP..NKey.KEYCODE_DPAD_RIGHT) {

@@ -109,6 +109,13 @@ object Apps {
     return i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
   }
 
+  /** Launch intent for a package by name (remote app buttons): TV activity first, then the phone one. */
+  fun intentFor(ctx: Context, pkg: String): Intent? = try {
+    (ctx.packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: ctx.packageManager.getLaunchIntentForPackage(pkg))
+      ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+  } catch (_: Exception) { null }
+  fun canOpen(ctx: Context, pkg: String) = intentFor(ctx, pkg) != null
+
   /** Default favorites seeded on first run, in this order, if installed. */
   val SEED = listOf(
     "com.google.android.youtube.tv", "com.netflix.ninja", "com.disney.disneyplus", "com.hulu.livingroomplus",
@@ -319,7 +326,7 @@ object Photos {
 
 // ---------------------------------------------------------------- UI state
 
-enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY }
+enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS }
 
 enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
@@ -397,6 +404,21 @@ class LauncherState(private val prefs: Prefs) {
   var dockEdit by mutableStateOf<DockEditor?>(null)
   /** Bumped when the background photo worker finishes a photo (meta/thumb ready). */
   var photoMetaTick by mutableIntStateOf(0)
+
+  // ---- Remote app buttons (RemoteKeys.kt)
+  /** Settings › Remote › App buttons: open apps for remote buttons that reach the launcher. On by default. */
+  var appKeysOn by mutableStateOf(prefs.sp.getBoolean("appKeysOn", true))
+  var appKeys by mutableStateOf(RemoteKeys.parse(prefs.sp.getString("appKeys", null)))
+  /** Remote key test: the last key of any kind, and the last one that could be given an app. */
+  var lastKey by mutableStateOf<KeySeen?>(null)
+  var lastBindable by mutableStateOf<KeySeen?>(null)
+  /** Remote key test: the app list for the last button is open (BACK closes it first). */
+  var remotePick by mutableStateOf(false)
+  fun changeAppKeysOn(v: Boolean) { appKeysOn = v; prefs.sp.edit().putBoolean("appKeysOn", v).apply() }
+  fun bindKey(id: RemoteKeys.ButtonId, target: String?) {
+    appKeys = if (target == null) appKeys - id else appKeys + (id to target)
+    prefs.sp.edit().putString("appKeys", RemoteKeys.format(appKeys)).apply()
+  }
 
   fun changeLayout(l: HomeLayout) { layout = l; prefs.sp.edit().putString("layout", l.name).apply() }
   fun changeCards(m: Map<HomeCard, CardSlot>) { cards = m; Look.saveCards(prefs, m) }
