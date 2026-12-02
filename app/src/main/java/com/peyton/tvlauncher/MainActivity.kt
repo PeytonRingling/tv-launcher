@@ -169,9 +169,10 @@ class MainActivity : ComponentActivity(), Actions {
     super.onNewIntent(intent)
     if (intent.action == Updater.ACTION_STATUS) { onInstallStatus(intent); return }
     if (intent.action == Intent.ACTION_MAIN) {
+      // onNewIntent runs before onResume when HOME brings the launcher back from an app.
+      val inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
       stopAmbient()
-      st.menuFor = null; st.inputsOpen = false; st.moving = null; st.allApps = false
-      st.screen = Screen.HOME; st.homeTick++
+      st.goHome(inFront)
     }
   }
 

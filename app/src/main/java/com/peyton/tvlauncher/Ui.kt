@@ -259,10 +259,24 @@ fun Backdrop(img: ImageBitmap?) {
 
 // ---------------------------------------------------------------- Clock & weather
 
+/**
+ * Wall-clock time for clocks and dates. Nothing on screen shows seconds, so it ticks on each minute boundary (the
+ * homes used to recompose once a second all day). It also re-reads the time whenever the launcher comes back to the
+ * foreground, so a TV waking from standby never shows a stale minute.
+ */
 @Composable
 fun rememberNow(): Long {
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(Unit) { while (true) { delay(1000 - now % 1000 + 10); now = System.currentTimeMillis() } }
+  val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+  var wake by remember { mutableIntStateOf(0) }
+  DisposableEffect(lifecycle) {
+    val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_START) wake++ }
+    lifecycle.addObserver(o); onDispose { lifecycle.removeObserver(o) }
+  }
+  LaunchedEffect(wake) {
+    now = System.currentTimeMillis()
+    while (true) { delay(60_000 - now % 60_000 + 10); now = System.currentTimeMillis() }
+  }
   return now
 }
 

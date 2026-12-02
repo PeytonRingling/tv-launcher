@@ -420,6 +420,16 @@ class LauncherState(private val prefs: Prefs) {
     prefs.sp.edit().putString("appKeys", RemoteKeys.format(appKeys)).apply()
   }
 
+  /**
+   * Home button / HOME intent. Pressed while the launcher is already in front: back to the top (first tile). Coming
+   * back from an app: close overlays but keep the tile that was focused, so the user lands where they left.
+   */
+  fun goHome(wasInFront: Boolean) {
+    ambient = false; menuFor = null; inputsOpen = false; moving = null; allApps = false; remotePick = false
+    screen = Screen.HOME
+    if (wasInFront) homeTick++
+  }
+
   fun changeLayout(l: HomeLayout) { layout = l; prefs.sp.edit().putString("layout", l.name).apply() }
   fun changeCards(m: Map<HomeCard, CardSlot>) { cards = m; Look.saveCards(prefs, m) }
   fun changeClock(c: ClockLook) { clock = c; Look.saveClock(prefs, c) }
