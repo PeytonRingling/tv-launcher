@@ -103,8 +103,9 @@ private fun RetroScreen(env: HomeEnv, items: List<StyleItem>, drv: FocusDriver, 
   Box(Modifier.fillMaxSize().padding(start = 64.dp, end = 60.dp, top = 44.dp, bottom = 34.dp)) {
     // ---------------- left: the session
     Column(Modifier.width(470.dp)) {
-      T("GLASSDOCK/OS 4.4   TTY1   ${st.favoriteApps.size} PROGRAMS", 19.sp, color = PhosDim, family = Vt323, shadow = PhosGlowSoft)
-      T("READY.", 19.sp, color = PhosMid, family = Vt323, shadow = PhosGlowSoft)
+      T("GLASSDOCK/OS ${BuildConfig.VERSION_NAME.split('.').take(2).joinToString(".")}   TTY1   ${st.favoriteApps.size} PROGRAMS", 19.sp, color = PhosDim, family = Vt323, shadow = PhosGlowSoft)
+      // the session remembers the last program run (its exit is logged when you come back)
+      T(fx.last?.let { "READY.   ${it.label.lowercase().replace(' ', '_')} exited 0" } ?: "READY.", 19.sp, color = PhosMid, family = Vt323, shadow = PhosGlowSoft, maxLines = 1)
       Spacer(Modifier.height(10.dp))
       T("> time", 22.sp, color = PhosMid, family = Vt323, shadow = PhosGlowSoft)
       Row(verticalAlignment = Alignment.Bottom) {
@@ -186,7 +187,9 @@ private fun RetroScreen(env: HomeEnv, items: List<StyleItem>, drv: FocusDriver, 
     }
     // launch line: RUN <APP>…
     Box(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (fx.launching >= 0) 1f else 0f }) {
-      T("> run ${items.getOrNull(fx.launching.coerceAtLeast(0))?.label?.lowercase()?.replace(' ', '_') ?: ""}  ...", 22.sp, color = Phos, family = Vt323, shadow = PhosGlow)
+      val prog = items.getOrNull(fx.launching.coerceAtLeast(0))?.label?.lowercase()?.replace(' ', '_') ?: ""
+      // on the way back the tube reopens from the dot and the session logs the exit instead
+      T(if (fx.returning) "> $prog exited 0   ready." else "> run $prog  ...", 22.sp, color = Phos, family = Vt323, shadow = PhosGlow)
     }
   }
 }

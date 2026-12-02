@@ -120,7 +120,7 @@ fun ShelfHome(env: HomeEnv) {
     })
     // ---------------- wall pieces: clock plaque, weather tag, framed verse
     Column(Modifier.padding(start = 56.dp, top = 40.dp).graphicsLayer { val e = StyleDecel.transform((fx.enter.value / 0.5f).coerceIn(0f, 1f)); alpha = e }) {
-      T("NOW PLAYING", 11.sp, color = Brass, weight = FontWeight.Bold, spacing = 3.sp, family = Playfair)
+      T(fx.last?.let { "LAST PLAYED  \u00B7  ${it.label.uppercase()}" } ?: "NOW PLAYING", 11.sp, color = Brass, weight = FontWeight.Bold, spacing = 3.sp, family = Playfair, maxLines = 1)
       Row(verticalAlignment = Alignment.Bottom) {
         T(fmtTime(now, st.use24h), 84.sp, color = Cream, family = DmSerif, shadow = Shadow(Color(0xAA000000), Offset(0f, 4f), 12f))
         if (!st.use24h) T(fmtAmPm(now).lowercase(), 22.sp, Modifier.padding(start = 6.dp, bottom = 18.dp), color = Brass, family = Playfair, weight = FontWeight.Bold)

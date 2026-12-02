@@ -1,5 +1,6 @@
 package com.peyton.tvlauncher
 
+import kotlinx.coroutines.delay
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
@@ -173,6 +174,22 @@ fun ConsoleHome(env: HomeEnv) {
       }
     }
 
+    // ---------------- "welcome back" toast under the top bar after coming back from an app (a console notification)
+    var backFrom by remember { mutableStateOf<StyleItem?>(null) }
+    LaunchedEffect(fx.returns) { if (fx.returns > 0) { backFrom = fx.last; delay(4000); backFrom = null } }
+    androidx.compose.animation.AnimatedVisibility(backFrom != null, Modifier.align(Alignment.TopEnd).padding(top = 76.dp, end = RowEnd),
+      enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInHorizontally(tween(320, easing = StyleDecel)) { it / 3 },
+      exit = androidx.compose.animation.fadeOut(tween(300))) {
+      val it = backFrom ?: fx.last
+      Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xE6151A22)).padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (it != null) ItemArt(it, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+        Spacer(Modifier.width(10.dp))
+        Column {
+          T("WELCOME BACK", 10.sp, weight = FontWeight.Bold, color = ConsoleAccent, spacing = 2.sp, family = SpaceGrotesk)
+          T("Back from ${it?.label ?: ""}", 14.sp, weight = FontWeight.Bold, family = SpaceGrotesk, maxLines = 1)
+        }
+      }
+    }
     // ---------------- launch: the focused tile grows into the whole screen in its own colour
     Box(Modifier.fillMaxSize().drawWithCache {
       val clip = Path()   // reused every frame of the launch

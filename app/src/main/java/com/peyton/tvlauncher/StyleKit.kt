@@ -44,7 +44,7 @@ import kotlin.math.abs
 //  • one focus-progress driver ([FocusDriver.pos], a spring toward the focused index) feeds every focus visual,
 //    read only inside graphicsLayer/draw lambdas (no recomposition per frame);
 //  • explicit, predictable D-pad moves ([StyleNav]); DOWN past the last row opens All apps like the dock does;
-//  • one [StyleFx]: an entry transition (first show and every return to the launcher) and a launch transition;
+//  • one [StyleFx]: an entry transition (first show), a launch transition, and its reverse on returning from the app;
 //  • ambient motion from [rememberAmbientTime]: frame-capped and paused when the launcher isn't resumed, an overlay is
 //    open, or ambient mode is on.
 
@@ -114,36 +114,62 @@ class StyleNav(val n: Int, val cols: Int, val wrap: Boolean = false) {
   companion object { const val ALL = -2; const val STAY = -1 }
 }
 
-/** Entry + launch transitions shared by every style. */
+/**
+ * Entry, launch and return transitions shared by every style.
+ *  • entry: [enter] 0 → 1 on first show (and when coming back without having launched from this style);
+ *  • launch: [launch] 0 → 1 from tile [launching], then the app opens. It stays at 1 behind the app…
+ *  • return: …so coming back plays the style's own launch animation in reverse from that same tile ([launch] 1 → 0).
+ *    If the app never came up (the launcher is still resumed a moment later), it reverses right away.
+ */
 @Stable
-class StyleFx(private val scope: CoroutineScope) {
-  /** 0 → 1 (linear in time; each style eases its own phases) on first show and on every return to the launcher. */
+class StyleFx(private val scope: CoroutineScope, private val resumed: () -> Boolean = { false }) {
   val enter = Animatable(0f)
-  /** 0 → 1 while an app is being opened (the launch transition), then back to 0 off-screen. */
   val launch = Animatable(0f)
   var launching by mutableIntStateOf(-1); private set
+  /** True while [launch] runs back down on returning (styles swap launch-only text for their "welcome back" touch). */
+  var returning by mutableStateOf(false); private set
+  /** The app last opened (and come back from) on this home this session, for the styles' "last played" details. */
+  var last by mutableStateOf<StyleItem?>(null); private set
+  /** Completed returns from an app (keys one-shot "welcome back" touches). */
+  var returns by mutableIntStateOf(0); private set
+  private var pending: StyleItem? = null
   fun activate(env: HomeEnv, items: List<StyleItem>, i: Int) {
     val it = items.getOrNull(i) ?: return
     when (it.kind) {
       StyleItem.Kind.ALL -> env.st.allApps = true
       StyleItem.Kind.SETTINGS -> env.st.screen = Screen.SETTINGS
       StyleItem.Kind.APP -> if (launching < 0) scope.launch {
-        launching = i
+        launching = i; pending = it
         launch.snapTo(0f); launch.animateTo(1f, tween(LAUNCH_MS, easing = androidx.compose.animation.core.LinearEasing))
         env.actions.launch(it.app!!)
-        delay(900)      // the app is on top by now; reset behind it so coming back shows the entry transition
-        launch.snapTo(0f); launching = -1
+        delay(NO_APP_MS)
+        if (resumed() && launching == i) returnHome(opened = false)   // nothing covered the launcher: undo the launch here
       }
     }
   }
+  /** Back on the launcher: reverse the launch if one is pending, else play the entry. */
+  suspend fun returnHome(opened: Boolean = true) {
+    if (launching < 0) { enter.snapTo(0f); enter.animateTo(1f, tween(ENTER_MS, easing = androidx.compose.animation.core.LinearEasing)); return }
+    enter.snapTo(1f)
+    returning = true
+    try { launch.animateTo(0f, tween(RETURN_MS, easing = androidx.compose.animation.core.LinearEasing)) }
+    finally {
+      if (launch.value == 0f && returning) {
+        if (opened) { last = pending; returns++ }
+        returning = false; launching = -1
+      }
+    }
+  }
+  companion object { const val RETURN_MS = 640; const val NO_APP_MS = 1500L }
 }
 
 @Composable
 fun rememberStyleFx(env: HomeEnv): StyleFx {
   val scope = rememberCoroutineScope()
-  val fx = remember { StyleFx(scope) }
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val fx = remember { StyleFx(scope) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } }
   // verseSession ticks every time the launcher comes back to the foreground (repeatOnLifecycle STARTED).
-  LaunchedEffect(env.st.verseSession) { fx.enter.snapTo(0f); fx.enter.animateTo(1f, tween(ENTER_MS, easing = androidx.compose.animation.core.LinearEasing)) }
+  LaunchedEffect(env.st.verseSession) { fx.returnHome() }
   return fx
 }
 

@@ -258,9 +258,15 @@ private fun TocEntry(env: HomeEnv, items: List<StyleItem>, i: Int, item: StyleIt
       drawRect(Red, Offset(30.dp.toPx(), size.height - 6.dp.toPx()), Size((size.width - 30.dp.toPx()) * k, 1.4.dp.toPx()))
     }
   }) {
-    Row(Modifier.fillMaxSize().graphicsLayer { translationX = 8.dp.toPx() * drv.k(i) }, verticalAlignment = Alignment.CenterVertically) {
+    // end padding = the focus nudge, so the page number of the focused entry never slides past the column edge
+    Row(Modifier.fillMaxSize().padding(end = 8.dp).graphicsLayer { translationX = 8.dp.toPx() * drv.k(i) }, verticalAlignment = Alignment.CenterVertically) {
       T("%02d".format(i + 1), 15.sp, Modifier.width(30.dp), color = Red, family = DmSerif)
       T(item.label, 17.sp, color = PaperInk, family = Playfair, weight = FontWeight.Bold)
+      // a red silk bookmark marks the last thing read
+      if (fx.last?.key == item.key) Box(Modifier.padding(start = 8.dp).size(9.dp, 16.dp).drawBehind {
+        val w = size.width; val h = size.height
+        drawPath(Path().apply { moveTo(0f, 0f); lineTo(w, 0f); lineTo(w, h); lineTo(w / 2, h * 0.72f); lineTo(0f, h); close() }, Red)
+      })
       Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(1.dp).drawBehind {
         var x = 0f; while (x < size.width) { drawCircle(InkSoft, 0.7.dp.toPx(), Offset(x, 0f)); x += 4.dp.toPx() }
       })

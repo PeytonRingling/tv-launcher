@@ -662,6 +662,13 @@ class ScreensTest {
       rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
       advance(260); Thread.sleep(80)
       rule.onRoot().captureRoboImage("../screens/styles/${name}_e_launch_mid.png")
+      // back from the app: the launch plays in reverse from the same tile, then the style's "welcome back" touch
+      advance(500); Thread.sleep(60)
+      st.verseSession++; advance(280); Thread.sleep(80)
+      rule.onRoot().captureRoboImage("../screens/styles/${name}_r1_return_mid.png")
+      repeat(3) { advance(400); Thread.sleep(60) }
+      assertEquals("$l: focus is back on the launched tile", "${stylePrefix(l)}:com.disney.disneyplus", focusedTag())
+      rule.onRoot().captureRoboImage("../screens/styles/${name}_r2_back.png")
     }
   }
   @Test fun h1Retro() = styleRender(HomeLayout.RETRO, "H1_retro")
@@ -857,6 +864,43 @@ class ScreensTest {
     st.screen = Screen.SETTINGS; settle(3)
     rule.onAllNodesWithText("Remote key test")[0].performScrollTo(); settle(2)
     rule.onRoot().captureRoboImage("../screens/remote/R3_settings_remote_section.png")
+  }
+
+  // ======================= Return transition (v4.5) =======================
+  private fun comicAtDisney(): LauncherState {
+    val st = styleState(HomeLayout.COMIC)
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
+    settle(5)
+    repeat(2) { rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }; advance(300) }
+    settle(2)
+    rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+    advance(700)
+    assertTrue("launch shows its bang", rule.onAllNodesWithText("ZAP!").fetchSemanticsNodes().isNotEmpty())
+    return st
+  }
+  private fun hasText(t: String) = rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+
+  /** Coming back from an app plays the launch backwards (Comic: WHOOSH!), then the page has turned. */
+  @Test fun returnFromAppReversesTheLaunch() {
+    val st = comicAtDisney()
+    assertTrue(hasText("MEANWHILE, AT HOME\u2026"))
+    st.verseSession++; advance(250)                      // the launcher is started again
+    assertTrue("reversing", hasText("WHOOSH!"))
+    settle(2)
+    assertFalse("done", hasText("WHOOSH!"))
+    assertTrue(hasText("LATER, BACK AT HOME\u2026"))
+    assertEquals("comic:com.disney.disneyplus", focusedTag())
+  }
+
+  /** The app never came up (the launcher stayed in front): the launch undoes itself instead of leaving a dark screen. */
+  @Test fun launchThatNeverLeavesUndoesItself() {
+    comicAtDisney()
+    advance(1100); advance(250)                           // 1.5 s after the launch call
+    assertTrue("reversing by itself", hasText("WHOOSH!"))
+    settle(2)
+    assertFalse(hasText("WHOOSH!"))
+    assertEquals("comic:com.disney.disneyplus", focusedTag())
   }
 
   // ======================= Focus restore (v4.5) =======================

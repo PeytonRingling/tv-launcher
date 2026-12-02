@@ -1,4 +1,4 @@
-# Styled homes (v4.4)
+# Styled homes (v4.4, polished in v4.5)
 
 Eight home styles beside the original four (Glass dock, Cinematic, Side rail, Minimal). Pick one in
 **Settings › Home layout**; the live preview runs the style's ambient motion. Every style reuses the same data:
@@ -13,8 +13,9 @@ notice follows *Show copyright on card*).
 | One focus driver per style | `FocusDriver.pos` springs (damping 0.86, stiffness 260) toward the focused index. Every focus visual reads `k(i) = 1 − |pos − i|` inside `graphicsLayer`/draw lambdas, so a move animates continuously and nothing recomposes per frame. |
 | D-pad first | `StyleNav` makes every move explicit (list, row, grid, or ring). DOWN past the last row opens All apps (same as the dock). OK opens the item; hold OK or MENU opens the app menu. |
 | Focus restore | Each item has the requester `"<style>:<pkg>"`, so HomeContent restores the last item after an overlay closes or the app returns home. |
-| Entry transition | `StyleFx.enter` 0→1 (900 ms) on first show and every time the launcher comes back to the foreground. |
-| Launch transition | `StyleFx.launch` 0→1 (520 ms), then the app starts; it resets behind the app so coming home plays the entry again. |
+| Entry transition | `StyleFx.enter` 0→1 (900 ms) on first show, and when the launcher comes back without having opened an app from this style. |
+| Launch transition | `StyleFx.launch` 0→1 (520 ms), then the app starts. It stays at 1 behind the app. |
+| Return transition (v4.5) | Coming back from that app runs `launch` 1→0 (640 ms) from the same tile, so each style's own launch plays in reverse (`StyleFx.returning` lets a style swap launch-only text). If the launcher is still in front 1.5 s after the launch call (the app never came up), it reverses by itself. `StyleFx.last` is the app you came back from, for the "last played" touches. |
 | Ambient motion | `rememberAmbientTime`: capped at 24–30 fps. It pauses when the activity isn't resumed, an overlay is open, or ambient mode is on. Values are read only in draw/layer lambdas. |
 | Band-free glows | Glows come from `SoftGlow.custom`: a pre-blurred (3× box ≈ gaussian), Bayer-dithered mask baked once per size and tinted at draw time. Text glows use the paint shadow's gaussian blur. The long neon sky gradient is baked with an ordered dither. |
 | No per-frame allocation | Paths, brushes, baked textures (paper, wood, Ben-Day dots, vinyl, sun surface, planets) are built in `drawWithCache`/`Baked` once. Per frame: transforms, `drawLine/Circle/Image` with value-class arguments. |
@@ -78,7 +79,9 @@ notice follows *Show copyright on card*).
 `ScreensTest.h1Retro … h8Shelf` render each style mid-entry, at rest, mid focus move, focused and mid-launch to
 `screens/styles/H<n>_<style>_{a_home,b_focused,c_entry_mid,d_focus_moving,e_launch_mid}.png`, and assert that the first
 app is focused and that two D-pad presses move focus two items. `h7ArcadeAttract` checks attract mode and that the
-waking key doesn't move focus. `stylesMenuOpensFromHoldOk` checks MENU and focus restore.
+waking key doesn't move focus. `stylesMenuOpensFromHoldOk` checks MENU and focus restore. Since v4.5 each render also captures the return
+(`r1_return_mid`, `r2_back`) and asserts focus is back on the launched tile; `returnFromAppReversesTheLaunch`,
+`launchThatNeverLeavesUndoesItself`, `focusRestore*` and `noFocusTraps*` (all eight styles) cover the rest.
 
 ## Performance notes
 
@@ -104,3 +107,17 @@ Per style
 - Comic: focus burst is its own layer under all panels and the top tier, so it can never cover the clock/weather/verse or a neighbour.
 - Arcade: shelf strips use `requiredSize` (removed the stray line at the right edge); ticker fades at its edges; attract overlay leaves the marquee bright.
 - Shelf: the record pulls out to the right and the following sleeves slide aside to make room; wood grain tiles seamlessly.
+
+## v4.5 polish pass
+
+Every style now returns from an app through its own launch animation played backwards, from the tile that launched,
+and remembers the last app for one small themed touch:
+
+- Retro: the tube reopens from the dot; the session header logs `READY.  <app> exited 0`. The OS banner shows the real version (was hard-coded 4.4).
+- Console: the tile's colour field shrinks back into its tile; a "WELCOME BACK · Back from <app>" notification slides in under the top bar for 4 s.
+- Magazine: the page turns back in; a red silk bookmark marks the last entry read. Fix: the focused entry's page number no longer slides past the column edge (it was clipped).
+- Neon: the flare pulls back into the sign and the lights come back on: clock, date, signage and signs re-ignite with their tube flicker.
+- Space: the planet falls back into its orbit; mission data logs `LAST MISSION · <APP> · RETURNED SAFELY`.
+- Comic: the burst shrinks away with a blue WHOOSH!; the caption turns the page to "LATER, BACK AT HOME…".
+- Arcade: the screen comes back from black with PLAYER 1 READY blinking while the cart drops back into its slot (the LOADING bar no longer runs backwards).
+- Shelf: the record shrinks back into its sleeve; the plaque reads `LAST PLAYED · <APP>` instead of NOW PLAYING.

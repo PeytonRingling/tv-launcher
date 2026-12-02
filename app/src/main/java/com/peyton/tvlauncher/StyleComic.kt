@@ -37,6 +37,7 @@ import kotlin.math.sin
 private val InkBlack = Color(0xFF111111)
 private val ComicYellow = Color(0xFFFFE14A)
 private val ComicRed = Color(0xFFE8322B)
+private val ComicBlue = Color(0xFF2B8CF0)
 private val TopTierH = 196.dp
 private val Gutter = 12.dp
 private val PanelW = 142.dp
@@ -107,7 +108,8 @@ fun ComicHome(env: HomeEnv) {
       // ---------------- top tier: clock · weather · verse
       Row(Modifier.fillMaxWidth().height(TopTierH), horizontalArrangement = Arrangement.spacedBy(Gutter)) {
         ComicPanel(Color(0xFF4FC3F7), Modifier.weight(1.05f).fillMaxHeight(), fx, 0, speedLines = true) {
-          Caption("MEANWHILE, AT HOME\u2026", Modifier.padding(10.dp))
+          // the story moves on: after an app the caption turns the page
+          Caption(if (fx.last == null) "MEANWHILE, AT HOME\u2026" else "LATER, BACK AT HOME\u2026", Modifier.padding(10.dp))
           Column(Modifier.align(Alignment.Center).padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Lettering(fmtTime(now, st.use24h) + if (st.use24h) "" else " " + fmtAmPm(now), 76.sp, Color.White, stroke = 7.dp)
             Lettering(java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.US).format(java.util.Date(now)).uppercase(), 20.sp, ComicYellow, stroke = 4.dp)
@@ -144,7 +146,7 @@ fun ComicHome(env: HomeEnv) {
     if (fx.launching >= 0) Box(Modifier.align(Alignment.Center).graphicsLayer {
       val l = fx.launch.value; val pop = StyleDecel.transform(((l - 0.08f) / 0.4f).coerceIn(0f, 1f))
       scaleX = 0.3f + 0.9f * pop; scaleY = scaleX; rotationZ = -8f; alpha = (1f - ((l - 0.8f) / 0.2f).coerceIn(0f, 1f)) * (if (l > 0.08f) 1f else 0f)
-    }) { Lettering(Bangs[fx.launching % Bangs.size], 120.sp, ComicRed, stroke = 10.dp) }
+    }) { Lettering(if (fx.returning) "WHOOSH!" else Bangs[fx.launching % Bangs.size], 120.sp, if (fx.returning) ComicBlue else ComicRed, stroke = 10.dp) }
   }
 }
 
