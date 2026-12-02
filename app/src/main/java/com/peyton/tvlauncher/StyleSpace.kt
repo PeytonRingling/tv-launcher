@@ -186,6 +186,7 @@ fun SpaceHome(env: HomeEnv) {
         T(if (w == null) (if (st.place == null) "Set a ZIP in Settings" else "Forecast loading…") else "${WeatherApi.fmt(w.tempF, st.celsius)}  ${WeatherApi.describe(w.code)}", 15.sp, family = SpaceGrotesk)
       }
       StyleData.place(st)?.let { T("SURFACE CONDITIONS · ${it.uppercase()}", 9.5.sp, Modifier.padding(top = 2.dp), color = Ink.copy(alpha = 0.55f), spacing = 1.5.sp, family = SpaceGrotesk) }
+      fx.last?.let { T("LAST MISSION · ${it.label.uppercase()} · RETURNED SAFELY", 9.5.sp, Modifier.padding(top = 2.dp), color = Color(0xFFFFC27A).copy(alpha = 0.8f), spacing = 1.5.sp, family = SpaceGrotesk, maxLines = 1) }
     }
     st.verse?.let { v ->
       Column(Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 34.dp).width(250.dp).graphicsLayer { alpha = (fx.enter.value * 1.6f - 0.5f).coerceIn(0f, 1f) },

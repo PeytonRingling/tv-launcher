@@ -168,7 +168,7 @@ fun ArcadeHome(env: HomeEnv) {
     }
     // ---------------- launch: LOADING bar; return: PLAYER 1 READY
     if (fx.launching >= 0) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((fx.launch.value - 0.25f) / 0.2f).coerceIn(0f, 1f) }.background(Color(0xFF05030A)), Alignment.Center) {
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      if (!fx.returning) Column(horizontalAlignment = Alignment.CenterHorizontally) {
         PixelText("LOADING ${items[fx.launching].label.uppercase()}", 16.sp, Color.White)
         Box(Modifier.padding(top = 16.dp).size(360.dp, 22.dp).background(Color(0xFF1A0F2B)).drawBehind {
           val p = ((fx.launch.value - 0.35f) / 0.6f).coerceIn(0f, 1f); val seg = size.width / 18f
@@ -177,7 +177,9 @@ fun ArcadeHome(env: HomeEnv) {
       }
     }
     Box(Modifier.align(Alignment.Center).graphicsLayer {
-      val e = fx.enter.value; alpha = if (e in 0.15f..0.85f && ((e * 9f).toInt() % 2 == 0)) 1f else 0f
+      // blinks through the entry, and again while the cart drops back into its slot after a game
+      val e = if (fx.returning) 1f - fx.launch.value else fx.enter.value
+      alpha = if (e in 0.15f..0.85f && ((e * 9f).toInt() % 2 == 0)) 1f else 0f
     }) { PixelText("PLAYER 1 READY", 30.sp, Bulb, depth = 4.dp) }
   }
 }

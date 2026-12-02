@@ -122,23 +122,23 @@ fun NeonHome(env: HomeEnv) {
     })
     NeonSun(t, Modifier.align(Alignment.TopCenter).offset(y = (540 * HORIZON).dp), reflect = true)
 
-    // ---- clock: neon tubes that ignite (flicker) on first show
+    // ---- clock: neon tubes that ignite (flicker) on first show, and again when the lights come back on after an app
     val time = fmtTime(now, st.use24h)
     Column(Modifier.align(Alignment.TopCenter).padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       Row {
         time.forEachIndexed { ci, ch ->
-          Box(Modifier.graphicsLayer { alpha = neonFlicker((fx.enter.value - 0.05f) / 0.8f, ci + 3) }) {
+          Box(Modifier.graphicsLayer { alpha = neonFlicker((ignition(fx) - 0.05f) / 0.8f, ci + 3) }) {
             T(ch.toString(), 96.sp, color = Color(0xFFFFE3F7), family = Monoton, shadow = Shadow(NeonPink, Offset.Zero, 34f))
           }
         }
       }
-      Box(Modifier.graphicsLayer { alpha = neonFlicker((fx.enter.value - 0.2f) / 0.75f, 40) }) {
+      Box(Modifier.graphicsLayer { alpha = neonFlicker((ignition(fx) - 0.2f) / 0.75f, 40) }) {
         T(java.text.SimpleDateFormat("EEEE  ·  MMMM d", java.util.Locale.US).format(java.util.Date(now)).uppercase(), 15.sp, color = Color(0xFFD9FBFF),
           weight = FontWeight.Bold, spacing = 4.sp, shadow = Shadow(NeonCyan, Offset.Zero, 18f))
       }
     }
     // ---- weather (left) and verse (right): small cyan signage
-    Column(Modifier.padding(start = 56.dp, top = 44.dp).width(220.dp).graphicsLayer { alpha = neonFlicker((fx.enter.value - 0.3f) / 0.7f, 50) }) {
+    Column(Modifier.padding(start = 56.dp, top = 44.dp).width(220.dp).graphicsLayer { alpha = neonFlicker((ignition(fx) - 0.3f) / 0.7f, 50) }) {
       val w = st.weather
       T(w?.let { WeatherApi.fmt(it.tempF, st.celsius) } ?: "--°", 44.sp, color = Color(0xFFFFF4C2), family = Monoton, shadow = Shadow(Color(0xFFFFB13D), Offset.Zero, 24f))
       T((w?.let { WeatherApi.describe(it.code) } ?: if (st.place == null) "Set a ZIP in Settings" else "Forecast loading").uppercase(), 12.sp, color = Color(0xFFD9FBFF),
@@ -146,7 +146,7 @@ fun NeonHome(env: HomeEnv) {
       StyleData.place(st)?.let { T(it.uppercase(), 10.sp, color = NeonCyan.copy(alpha = 0.8f), weight = FontWeight.Bold, spacing = 2.sp, shadow = Shadow(NeonCyan, Offset.Zero, 10f)) }
     }
     st.verse?.let { v ->
-      Column(Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 48.dp).width(240.dp).graphicsLayer { alpha = neonFlicker((fx.enter.value - 0.35f) / 0.65f, 60) },
+      Column(Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 48.dp).width(240.dp).graphicsLayer { alpha = neonFlicker((ignition(fx) - 0.35f) / 0.65f, 60) },
         horizontalAlignment = Alignment.End) {
         T(v.text, if (v.text.length > 140) 11.5.sp else 13.sp, color = Color(0xFFFFE3F7), weight = FontWeight.Medium, align = androidx.compose.ui.text.style.TextAlign.End,
           shadow = Shadow(NeonPink, Offset.Zero, 12f), maxLines = 7)
@@ -211,7 +211,7 @@ private fun NeonSign(env: HomeEnv, items: List<StyleItem>, i: Int, item: StyleIt
     Box(Modifier.size(SignW, SignH)
       .graphicsLayer {
         val k = drv.k(i); val s = 1f + 0.10f * k; scaleX = s; scaleY = s; translationY = -8.dp.toPx() * k
-        alpha = neonFlicker(stagger(fx.enter.value, 0.25f, 0.03f, i, 0.6f), 100 + i).coerceAtLeast(0.02f)
+        alpha = neonFlicker(stagger(ignition(fx), 0.25f, 0.03f, i, 0.6f), 100 + i).coerceAtLeast(0.02f)
       }
       .drawWithCache {
         val m = 20.dp.toPx().toInt(); val r = 16.dp.toPx()
@@ -236,3 +236,6 @@ private fun NeonSign(env: HomeEnv, items: List<StyleItem>, i: Int, item: StyleIt
     }
   }
 }
+
+/** Neon ignition progress: the entry on first show; on returning from an app, the lights coming back on (the launch reversed). */
+private fun ignition(fx: StyleFx): Float = if (fx.returning) 1f - fx.launch.value else fx.enter.value
