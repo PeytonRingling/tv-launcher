@@ -58,10 +58,12 @@ adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith   # o
 - Google TV system updates may re-enable it; just run the script again.
 - If anything goes wrong you can't get stuck: TV Launcher is the Home app, Settings is reachable from it, and adb works.
   Worst case a factory reset re-enables everything.
-- Hisense notes: the remote's **Input**, **Netflix / YouTube / Prime** buttons and the Hisense quick menu are handled by
-  Hisense's own services and keep working. Avoid "accessibility service" style launcher overrides — on Hisense they cause
-  a known double-jump D-pad bug; TV Launcher doesn't use one. *Launcher Manager 1.0.4 (com.wolf.google.lm)* is the
-  no-adb alternative people use on Hisense if you'd rather not use a computer.
+- **Remote app buttons:** on most Google TV sets the Netflix / YouTube / Prime / Disney+ buttons are handed to the
+  Google TV home (launcherx), so with it disabled those buttons do nothing (on many Hisense remotes Netflix keeps
+  working through a separate MediaTek service). TV Launcher can only answer buttons that reach it; see
+  [docs/REMOTE_KEYS.md](docs/REMOTE_KEYS.md) for the key test screen and the adb checks. Avoid "accessibility service"
+  style launcher overrides: on Hisense they cause a known double-jump D-pad bug and break held-volume repeat.
+  *Launcher Manager 1.0.4 (com.wolf.google.lm)* is the no-adb alternative people use on Hisense.
 
 **Undo:** `TV=192.168.x.x ./scripts/restore-stock-launcher.sh` (re-enables both packages and sets Google TV home back).
 

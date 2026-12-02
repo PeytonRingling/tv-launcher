@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity(), Actions {
   internal lateinit var st: LauncherState
   private var lastInput = SystemClock.uptimeMillis()
-  private var swallowUp = -1
+  private val keys = KeyPolicy()
   private var ambientJob: Job? = null
   private var loadJob: Job? = null
 
@@ -74,7 +74,8 @@ class MainActivity : ComponentActivity(), Actions {
           st.inputsOpen -> st.inputsOpen = false
           st.allApps -> st.allApps = false
           st.moving != null -> st.moving = null
-          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY) -> st.screen = Screen.SETTINGS
+          st.remotePick -> st.remotePick = false
+          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS) -> st.screen = Screen.SETTINGS
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
         }
@@ -186,17 +187,32 @@ class MainActivity : ComponentActivity(), Actions {
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     lastInput = SystemClock.uptimeMillis()
-    if (st.ambient) {
-      // Any key exits ambient; volume/mute still pass through to the TV.
-      if (event.keyCode in listOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)) return super.dispatchKeyEvent(event)
-      if (event.action == KeyEvent.ACTION_DOWN) { stopAmbient(); swallowUp = event.keyCode }
-      return true
+    val keyTest = st.screen == Screen.REMOTE_KEYS
+    if (keyTest && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+      val seen = KeySeen(event.keyCode, event.scanCode, event.device?.name ?: "", event.eventTime)
+      st.lastKey = seen
+      if (!RemoteKeys.isReserved(event.keyCode) && RemoteKeys.ButtonId.of(event.keyCode, event.scanCode) != null) st.lastBindable = seen
     }
-    if (event.keyCode == swallowUp) {
-      if (event.action == KeyEvent.ACTION_UP) swallowUp = -1
-      return true
+    val route = keys.route(event.keyCode, event.scanCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount, st.ambient, keyTest) { c, s ->
+      RemoteKeys.target(c, s, st.appKeys, st.appKeysOn) { Apps.canOpen(this, it) }
     }
-    return super.dispatchKeyEvent(event)
+    return when (route) {
+      KeyRoute.Swallow -> true
+      KeyRoute.WakeAndSwallow -> { stopAmbient(); true }
+      KeyRoute.WakeAndPass -> { stopAmbient(); super.dispatchKeyEvent(event) }
+      is KeyRoute.Open -> { stopAmbient(); openKeyTarget(route.target); true }
+      KeyRoute.Pass -> super.dispatchKeyEvent(event)
+    }
+  }
+
+  /** A remote app button that reached the launcher: open its app (or All apps / Settings). */
+  private fun openKeyTarget(t: String) {
+    when (t) {
+      RemoteKeys.ALL_APPS -> { st.menuFor = null; st.inputsOpen = false; st.screen = Screen.HOME; st.allApps = true }
+      RemoteKeys.SETTINGS -> systemSettings()
+      else -> st.apps.firstOrNull { it.pkg == t }?.let { launch(it) }
+        ?: Apps.intentFor(this, t)?.let { if (!start(it)) Toast.makeText(this, "Couldn't open that app", Toast.LENGTH_SHORT).show() }
+    }
   }
 
   override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {

@@ -90,6 +90,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) {
       Screen.CLOCK -> ClockSettings(st, actions)
       Screen.WEATHER_ZIP -> ZipScreen(st, actions)
       Screen.VERSE_KEY -> VerseKeyScreen(st, actions)
+      Screen.REMOTE_KEYS -> RemoteKeysScreen(st)
     }
     val a by animateFloatAsState(if (st.ambient) 1f else 0f, tween(if (st.ambient) 1600 else 350), label = "amb")
     if (st.ambient || a > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha; alpha = a }) {
@@ -182,6 +183,10 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         val hidden = st.apps.filter { it.pkg in st.hidden }
         if (hidden.isEmpty()) SettingRow("Hidden apps", "None", {})
         else hidden.forEach { app -> SettingRow("Unhide ${app.label}", "Hidden", { st.unhide(app.pkg) }) }
+        Section("Remote")
+        val flipKeys = { st.changeAppKeysOn(!st.appKeysOn) }
+        SettingRow("Built-in app buttons", if (st.appKeysOn) "On" else "Off", flipKeys, flipKeys, flipKeys)
+        SettingRow("Remote key test", if (st.appKeys.isEmpty()) "Set up buttons" else "${st.appKeys.size} set up", { st.screen = Screen.REMOTE_KEYS })
         Section("System")
         val ghNew = st.gh.release?.takeIf { st.gh.phase == GhPhase.AVAILABLE }
         SettingRow("Update launcher", if (ghNew != null) "●  ${ghNew.versionName} available" else st.versionLabel.ifEmpty { "From phone" }, { st.screen = Screen.UPDATE })
