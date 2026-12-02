@@ -139,6 +139,11 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
   LaunchedEffect(favs.isNotEmpty(), st.homeTick, layout) { delay(60); tryFocus(req(firstKey)) }
   LaunchedEffect(overlay) { if (!overlay) { delay(40); tryFocus(reqs[lastApp ?: firstKey] ?: req(firstKey)) } }
   LaunchedEffect(st.favorites, st.moving) { st.moving?.let { delay(16); tryFocus(req("dock:$it")) } }
+  // The focused tile's app went away (uninstalled or hidden while another app was open): never leave focus nowhere.
+  LaunchedEffect(favs) {
+    val k = lastApp ?: return@LaunchedEffect
+    if (k.startsWith("$pre:") && favs.none { k == "$pre:${it.pkg}" } && !k.endsWith(":all") && !k.endsWith(":settings") && !k.endsWith(":edit")) { lastApp = null; delay(40); tryFocus(req(firstKey)) }
+  }
 
   Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
     val n = e.nativeKeyEvent

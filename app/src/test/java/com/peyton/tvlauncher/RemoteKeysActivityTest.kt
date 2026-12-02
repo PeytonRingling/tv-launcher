@@ -81,4 +81,16 @@ class RemoteKeysActivityTest {
     assertEquals("com.netflix.ninja", shadowOf(a).nextStartedActivity?.component?.packageName)
     assertEquals("persisted", "k${KeyEvent.KEYCODE_PROG_RED}=com.netflix.ninja", ctx.getSharedPreferences("launcher", 0).getString("appKeys", null))
   }
+
+  /** HOME while the launcher is in front goes to the top; HOME that brings it back from an app keeps the tile. */
+  @Test fun homeIntentKeepsFocusWhenComingBackFromAnApp() {
+    val c = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+    val a = c.get(); val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val t0 = a.st.homeTick
+    c.pause(); a.st.allApps = true
+    c.newIntent(home)
+    assertEquals("from an app: no jump to the first tile", t0, a.st.homeTick); assertFalse(a.st.allApps)
+    c.resume(); c.newIntent(home)
+    assertEquals("already home: back to the top", t0 + 1, a.st.homeTick)
+  }
 }

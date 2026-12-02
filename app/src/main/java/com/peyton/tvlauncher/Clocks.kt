@@ -24,7 +24,7 @@ val ClockGlow = Shadow(Color(0x66000000), Offset(0f, 6f), 34f)
 
 /**
  * One clock component used by every layout and (optionally) the ambient screen.
- * [scale] 1 = hero size on the Glass layout; layouts shrink it. Ticks once a second but is isolated, so only
+ * [scale] 1 = hero size on the Glass layout; layouts shrink it. Ticks once a minute ([rememberNow]) and is isolated, so only
  * this small subtree recomposes.
  */
 @Composable

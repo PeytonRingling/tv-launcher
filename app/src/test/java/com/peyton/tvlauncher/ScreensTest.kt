@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.input.key.onKeyEvent
@@ -119,6 +120,12 @@ class ScreensTest {
     return st
   }
 
+  /**
+   * Advances the test clock after pushing state written from the test thread to the recomposer (on the TV the main
+   * thread does this by itself; here it used to ride on the clock's once-a-second tick).
+   */
+  private fun advance(ms: Long) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(ms) }
+
   private val metas = HashMap<String, PhotoMeta>()
   private val actions = object : Actions {
     override fun launch(app: AppEntry) {}
@@ -148,11 +155,11 @@ class ScreensTest {
   private fun shot(name: String, st: LauncherState, settle: Long = 1500, before: (LauncherState) -> Unit = {}) {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    rule.mainClock.advanceTimeBy(300)
+    advance(300)
     before(st)
-    rule.mainClock.advanceTimeBy(settle)
+    advance(settle)
     Thread.sleep(400)
-    rule.mainClock.advanceTimeBy(settle)
+    advance(settle)
     rule.onRoot().captureRoboImage("$out/$name.png")
   }
 
@@ -168,9 +175,9 @@ class ScreensTest {
     val st = state("highlands")
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    rule.mainClock.advanceTimeBy(1500); Thread.sleep(300); rule.mainClock.advanceTimeBy(500)
+    advance(1500); Thread.sleep(300); advance(500)
     st.allApps = true
-    rule.mainClock.advanceTimeBy(48); Thread.sleep(100); rule.mainClock.advanceTimeBy(112)
+    advance(48); Thread.sleep(100); advance(112)
     rule.onRoot().captureRoboImage("$out/03b_all_apps_mid_slide.png")
   }
   @Test fun menu() = shot("04_app_menu", state()) { it.menuFor = it.apps.first { a -> a.pkg == "com.netflix.ninja" } }
@@ -203,8 +210,8 @@ class ScreensTest {
   private fun shot41(name: String, st: LauncherState, before: (LauncherState) -> Unit = {}) {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    rule.mainClock.advanceTimeBy(300); before(st)
-    repeat(4) { rule.mainClock.advanceTimeBy(700); Thread.sleep(300) }
+    advance(300); before(st)
+    repeat(4) { advance(700); Thread.sleep(300) }
     rule.onRoot().captureRoboImage("$out41/$name.png")
   }
   private fun testPhoto(name: String): Photo {
@@ -231,9 +238,9 @@ class ScreensTest {
     val st = state("coast"); st.changeLayout(HomeLayout.MINIMAL)
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    repeat(3) { rule.mainClock.advanceTimeBy(500); Thread.sleep(200) }
+    repeat(3) { advance(500); Thread.sleep(200) }
     rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-    repeat(2) { rule.mainClock.advanceTimeBy(400); Thread.sleep(200) }
+    repeat(2) { advance(400); Thread.sleep(200) }
     rule.onRoot().captureRoboImage("$out41/L4b_layout_minimal_dock_revealed.png")
   }
   @Test fun layoutSettings() = shot41("S1_settings_home_layout", state()) { it.screen = Screen.LAYOUT }
@@ -271,10 +278,10 @@ class ScreensTest {
     val st = state()
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    rule.mainClock.advanceTimeBy(500)
+    advance(500)
     enterDockEdit(st, "com.disney.disneyplus")
-    repeat(3) { rule.mainClock.advanceTimeBy(200); Thread.sleep(50) }
-    fun press(k: Key) { rule.onRoot().performKeyInput { pressKey(k) }; rule.mainClock.advanceTimeBy(200) }
+    repeat(3) { advance(200); Thread.sleep(50) }
+    fun press(k: Key) { rule.onRoot().performKeyInput { pressKey(k) }; advance(200) }
     press(Key.DirectionCenter); assertTrue(st.dockEdit!!.picked)
     press(Key.DirectionRight); press(Key.DirectionRight); press(Key.DirectionCenter)
     assertEquals(listOf("com.google.android.youtube.tv", "com.netflix.ninja", "com.hulu.livingroomplus", "com.amazon.amazonvideo.livingroom", "com.disney.disneyplus"), st.favorites.take(5))
@@ -282,7 +289,7 @@ class ScreensTest {
     assertTrue("com.hbo.hbonow" !in st.favorites)
     press(Key.DirectionUp)                                                          // undo
     assertTrue("com.hbo.hbonow" in st.favorites)
-    press(Key.Back); rule.mainClock.advanceTimeBy(300)
+    press(Key.Back); advance(300)
     assertEquals(null, st.dockEdit)
   }
 
@@ -291,8 +298,8 @@ class ScreensTest {
     clock?.let { st.changeClock(it) }
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    rule.mainClock.advanceTimeBy(300); st.ambient = true
-    repeat(8) { rule.mainClock.advanceTimeBy(500); Thread.sleep(400) }
+    advance(300); st.ambient = true
+    repeat(8) { advance(500); Thread.sleep(400) }
     rule.onRoot().captureRoboImage("$out41/$name.png")
   }
   @Test fun ambientPortraitPair() = ambientShot("A1_ambient_portrait_pair", listOf(analyzed("p832"), analyzed("p838")))
@@ -344,7 +351,7 @@ class ScreensTest {
   private fun firstFrame(name: String, st: LauncherState) {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    rule.mainClock.advanceTimeBy(16)
+    advance(16)
     rule.onRoot().captureRoboImage("$out42/$name.png")
   }
   /** Before the fix this frame showed an empty dock with only "All apps" (Apps.load had not finished yet). */
@@ -378,7 +385,7 @@ class ScreensTest {
     // Live PackageManager load arrives (new AppEntry objects): same dock, nothing re-ordered or dropped.
     st.updateApps(sampleApps()); st.wallpaper = warm.wallpaper; st.backdrop = warm.backdrop
     assertEquals(favs.map { it.pkg }, st.favoriteApps.map { it.pkg })
-    repeat(3) { rule.mainClock.advanceTimeBy(500); Thread.sleep(150) }
+    repeat(3) { advance(500); Thread.sleep(150) }
     rule.onRoot().captureRoboImage("$out42/K2_after_live_load_and_wallpaper.png")
   }
 
@@ -390,9 +397,9 @@ class ScreensTest {
     assertTrue(st.dockSnapshot.isEmpty())
     firstFrame("K3_first_run_first_frame_dock_hidden", st)
     st.updateApps(sampleApps())
-    rule.mainClock.advanceTimeBy(130); Thread.sleep(100)
+    advance(130); Thread.sleep(100)
     rule.onRoot().captureRoboImage("$out42/K4_first_run_dock_fading_in.png")
-    repeat(2) { rule.mainClock.advanceTimeBy(400); Thread.sleep(100) }
+    repeat(2) { advance(400); Thread.sleep(100) }
     rule.onRoot().captureRoboImage("$out42/K5_first_run_dock_in.png")
     assertEquals(9, st.favoriteApps.size)
   }
@@ -465,9 +472,9 @@ class ScreensTest {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
     st.screen = Screen.SETTINGS
-    rule.mainClock.advanceTimeBy(1500); Thread.sleep(300)
+    advance(1500); Thread.sleep(300)
     rule.onAllNodesWithText("Weather location")[0].performScrollTo()
-    rule.mainClock.advanceTimeBy(1500)
+    advance(1500)
     rule.onRoot().captureRoboImage("../screens/updater/Z6_settings_weather_location.png")
   }
   @Test fun zipCardWithPlace() = shot("../updater/Z7_home_weather_card", state()) { it.place = zipPlace }
@@ -491,14 +498,14 @@ class ScreensTest {
     val st = verseState(webShort, true)
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    repeat(3) { rule.mainClock.advanceTimeBy(500); Thread.sleep(100) }
+    repeat(3) { advance(500); Thread.sleep(100) }
     fun cardText() = rule.onAllNodes(androidx.compose.ui.test.hasText("Psalms", substring = true) or androidx.compose.ui.test.hasText("Psalms\u00A0", substring = true))
       .fetchSemanticsNodes()
       .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text.replace('\u00A0', ' ') } }
     assertTrue(cardText().any { it.contains("Psalms 46:10") && it.contains("WEB © 2026 Example Bible Society. All rights reserved.") })
     assertEquals(0, rule.onAllNodesWithText("api.bible", substring = true).fetchSemanticsNodes().size)
     st.changeVerseNotice(false)
-    repeat(3) { rule.mainClock.advanceTimeBy(400); Thread.sleep(100) }
+    repeat(3) { advance(400); Thread.sleep(100) }
     assertEquals(listOf("Psalms 46:10"), cardText().filter { it.startsWith("Psalms") })
     assertTrue(cardText().none { it.contains("©") })
     assertEquals(0, rule.onAllNodesWithText("api.bible", substring = true).fetchSemanticsNodes().size)
@@ -518,9 +525,9 @@ class ScreensTest {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
     st.screen = Screen.SETTINGS
-    rule.mainClock.advanceTimeBy(1500); Thread.sleep(300)
+    advance(1500); Thread.sleep(300)
     rule.onAllNodesWithText("Remove API.Bible key")[0].performScrollTo()
-    rule.mainClock.advanceTimeBy(1500)
+    advance(1500)
     rule.onRoot().captureRoboImage("../screens/verse/V9_settings_verse_section.png")
   }
   /** A refreshed verse with identical text doesn't animate; a new day crossfades (mid-fade frame). */
@@ -528,14 +535,14 @@ class ScreensTest {
     val st = verseState(webShort, true)
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    repeat(3) { rule.mainClock.advanceTimeBy(500); Thread.sleep(200) }
+    repeat(3) { advance(500); Thread.sleep(200) }
     st.verse = webShort.copy(fetchedAt = 99L, fums = "other")          // same text: nothing to animate
-    rule.mainClock.advanceTimeBy(16)
+    advance(16)
     assertEquals(1, rule.onAllNodesWithText(webShort.text).fetchSemanticsNodes().size)
     st.verse = webLong
-    rule.mainClock.advanceTimeBy(380); Thread.sleep(150)
+    advance(380); Thread.sleep(150)
     rule.onRoot().captureRoboImage("../screens/verse/V10_crossfade_mid.png")
-    repeat(3) { rule.mainClock.advanceTimeBy(500); Thread.sleep(100) }
+    repeat(3) { advance(500); Thread.sleep(100) }
     assertEquals(0, rule.onAllNodesWithText(webShort.text).fetchSemanticsNodes().size)
   }
 
@@ -579,7 +586,7 @@ class ScreensTest {
       for (other in HomeCard.values().filter { it != HomeCard.VERSE }) {
         st.verse = v; st.changeVerseNotice(notice)
         st.changeCards(linkedMapOf(HomeCard.VERSE to CardSlot.LEFT, other to CardSlot.RIGHT))
-        repeat(3) { rule.mainClock.advanceTimeBy(400) }
+        repeat(3) { advance(400) }
         val l = b(HomeCard.VERSE); val r = b(other); val msg = "${v.reference} notice=$notice vs $other: $l / $r"
         assertEquals(msg, expected.width, l.width, 0.5f); assertEquals(msg, expected.height, l.height, 0.5f)
         assertEquals(msg, l.width, r.width, 0.5f); assertEquals(msg, l.height, r.height, 0.5f)
@@ -599,12 +606,12 @@ class ScreensTest {
     val st = state()
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    repeat(4) { rule.mainClock.advanceTimeBy(500); Thread.sleep(100) }
+    repeat(4) { advance(500); Thread.sleep(100) }
     rule.onRoot().captureRoboImage("$focusOut/rest.png")
     rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
     var t = 0L
     for (ms in listOf(16L, 50L, 100L, 160L, 240L, 400L, 900L)) {
-      rule.mainClock.advanceTimeBy(ms - t); t = ms
+      advance(ms - t); t = ms
       rule.onRoot().captureRoboImage("$focusOut/move_${ms}ms.png")
     }
   }
@@ -639,21 +646,21 @@ class ScreensTest {
     val dir = styleKeys[l] ?: Key.DirectionRight
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    if (frames) { rule.mainClock.advanceTimeBy(280); Thread.sleep(150); rule.onRoot().captureRoboImage("../screens/styles/${name}_c_entry_mid.png") }
-    repeat(5) { rule.mainClock.advanceTimeBy(500); Thread.sleep(120) }
+    if (frames) { advance(280); Thread.sleep(150); rule.onRoot().captureRoboImage("../screens/styles/${name}_c_entry_mid.png") }
+    repeat(5) { advance(500); Thread.sleep(120) }
     rule.onRoot().captureRoboImage("../screens/styles/${name}_a_home.png")
     val first = focusedTag()
     assertEquals("$l: first app focused", "${stylePrefix(l)}:com.google.android.youtube.tv", first)
-    rule.onRoot().performKeyInput { pressKey(dir) }; rule.mainClock.advanceTimeBy(250)
+    rule.onRoot().performKeyInput { pressKey(dir) }; advance(250)
     rule.onRoot().performKeyInput { pressKey(dir) }
-    rule.mainClock.advanceTimeBy(120); Thread.sleep(80)
+    advance(120); Thread.sleep(80)
     if (frames) rule.onRoot().captureRoboImage("../screens/styles/${name}_d_focus_moving.png")
-    repeat(3) { rule.mainClock.advanceTimeBy(400); Thread.sleep(80) }
+    repeat(3) { advance(400); Thread.sleep(80) }
     assertEquals("$l: D-pad moved focus two items", "${stylePrefix(l)}:com.disney.disneyplus", focusedTag())
     rule.onRoot().captureRoboImage("../screens/styles/${name}_b_focused.png")
     if (frames) {   // launch transition, mid-way
       rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-      rule.mainClock.advanceTimeBy(260); Thread.sleep(80)
+      advance(260); Thread.sleep(80)
       rule.onRoot().captureRoboImage("../screens/styles/${name}_e_launch_mid.png")
     }
   }
@@ -667,7 +674,8 @@ class ScreensTest {
   @Test fun h8Shelf() = styleRender(HomeLayout.SHELF, "H8_shelf")
   // ---- Polish critique (v4.4.1): every style in many data states, both TV densities, scroll edges.
   private val webTiny = webShort.copy(reference = "John 11:35", text = "Jesus wept.")
-  private fun settle(n: Int = 4) = repeat(n) { rule.mainClock.advanceTimeBy(400); Thread.sleep(60) }
+  /** State written from the test thread reaches the recomposer only after apply notifications (the app's main thread does this itself). */
+  private fun settle(n: Int = 4) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); repeat(n) { advance(400); Thread.sleep(60) } }
   private fun focusTag(tag: String) { rule.onNode(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus); settle(3) }
   private val lastKeys = mapOf(
     HomeLayout.RETRO to List(10) { Key.DirectionDown }, HomeLayout.MAGAZINE to List(10) { Key.DirectionDown },
@@ -687,7 +695,7 @@ class ScreensTest {
     st.verse = webShort; st.changeVerseNotice(false); settle()
     // reach the last item the way a remote does (D-pad), falling back to a direct focus request for grids
     val k = lastKeys[l] ?: List(12) { Key.DirectionRight }
-    k.forEach { key -> rule.onRoot().performKeyInput { pressKey(key) }; rule.mainClock.advanceTimeBy(140) }
+    k.forEach { key -> rule.onRoot().performKeyInput { pressKey(key) }; advance(140) }
     settle(3)
     if (focusedTag() != "$p:settings") focusTag("$p:settings")
     assertEquals("$l: last item reachable", "$p:settings", focusedTag())
@@ -717,16 +725,16 @@ class ScreensTest {
     val st = styleState(HomeLayout.ARCADE)
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    repeat(4) { rule.mainClock.advanceTimeBy(500); Thread.sleep(80) }
-    rule.mainClock.advanceTimeBy(26_000); Thread.sleep(150); rule.mainClock.advanceTimeBy(700)
+    repeat(4) { advance(500); Thread.sleep(80) }
+    advance(26_000); Thread.sleep(150); advance(700)
     rule.onRoot().captureRoboImage("../screens/styles/H7_arcade_f_attract.png")
-    rule.mainClock.advanceTimeBy(340); Thread.sleep(80)       // the other half of the INSERT COIN blink
+    advance(340); Thread.sleep(80)       // the other half of the INSERT COIN blink
     rule.onRoot().captureRoboImage("../screens/styles/H7_arcade_g_attract_blink.png")
     rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-    rule.mainClock.advanceTimeBy(800)
+    advance(800)
     assertEquals("arcade:com.google.android.youtube.tv", focusedTag())
     rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-    rule.mainClock.advanceTimeBy(600)
+    advance(600)
     assertEquals("arcade:com.netflix.ninja", focusedTag())
   }
   /**
@@ -746,7 +754,7 @@ class ScreensTest {
     settle(3)
     // state written from the test thread: push the snapshot change to the recomposer before advancing the clock
     fun commit() = androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-    fun ticksOver(ms: Long): Long { val a = AmbientProbe.ticks; repeat((ms / 100).toInt()) { rule.mainClock.advanceTimeBy(100) }; return AmbientProbe.ticks - a }
+    fun ticksOver(ms: Long): Long { val a = AmbientProbe.ticks; repeat((ms / 100).toInt()) { advance(100) }; return AmbientProbe.ticks - a }
     assertTrue("$l: ambient runs on home", ticksOver(1000) >= 10)
     st.screen = Screen.SETTINGS; commit(); settle(2)
     assertEquals("$l: stopped while Settings replaces home", 0L, ticksOver(1500))
@@ -775,10 +783,10 @@ class ScreensTest {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
     settle(3)
-    val a = AmbientProbe.ticks; repeat(15) { rule.mainClock.advanceTimeBy(100) }
+    val a = AmbientProbe.ticks; repeat(15) { advance(100) }
     assertEquals(0L, AmbientProbe.ticks - a)
     st.changeLayout(HomeLayout.MAGAZINE); settle(3)
-    val b = AmbientProbe.ticks; repeat(15) { rule.mainClock.advanceTimeBy(100) }
+    val b = AmbientProbe.ticks; repeat(15) { advance(100) }
     assertEquals(0L, AmbientProbe.ticks - b)
   }
   /** Hold-OK/MENU opens the app menu from a styled home, and closing it restores focus to the same item. */
@@ -786,11 +794,11 @@ class ScreensTest {
     val st = styleState(HomeLayout.SPACE)
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
-    repeat(4) { rule.mainClock.advanceTimeBy(500); Thread.sleep(80) }
+    repeat(4) { advance(500); Thread.sleep(80) }
     rule.onRoot().performKeyInput { keyDown(Key.Menu); keyUp(Key.Menu) }
-    rule.mainClock.advanceTimeBy(500)
+    advance(500)
     assertEquals("com.google.android.youtube.tv", st.menuFor?.pkg)
-    st.menuFor = null; rule.mainClock.advanceTimeBy(600)
+    st.menuFor = null; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); advance(600)
     assertEquals("focus restored after the overlay", "space:com.google.android.youtube.tv", focusedTag())
   }
 
@@ -805,16 +813,16 @@ class ScreensTest {
     settle(4)
     return seen
   }
-  private fun press(code: Int) { rule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key(code)) }; rule.mainClock.advanceTimeBy(100) }
+  private fun press(code: Int) { rule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key(code)) }; advance(100) }
 
   /** Minimal layout: a key that reveals the hidden dock is used up only if it's a navigation key. */
   @Test fun minimalDockRevealPassesVolumeAndAppButtons() {
     val st = state(); st.changeLayout(HomeLayout.MINIMAL)
     val seen = bubbling(st)
-    rule.mainClock.advanceTimeBy(7000)   // dock hides after 6 s
+    advance(7000)   // dock hides after 6 s
     press(android.view.KeyEvent.KEYCODE_VOLUME_UP)
     assertTrue("volume reached Android", android.view.KeyEvent.KEYCODE_VOLUME_UP in seen)
-    rule.mainClock.advanceTimeBy(7000)
+    advance(7000)
     press(android.view.KeyEvent.KEYCODE_PROG_RED)
     assertTrue("app button reached Android", android.view.KeyEvent.KEYCODE_PROG_RED in seen)
   }
@@ -823,7 +831,7 @@ class ScreensTest {
   @Test fun arcadeAttractPassesNonNavigationKeys() {
     val st = styleState(HomeLayout.ARCADE)
     val seen = bubbling(st)
-    rule.mainClock.advanceTimeBy(26_000); rule.mainClock.advanceTimeBy(700)
+    advance(26_000); advance(700)
     press(android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
     assertTrue(android.view.KeyEvent.KEYCODE_VOLUME_DOWN in seen)
     assertEquals("focus didn't move", "arcade:com.google.android.youtube.tv", focusedTag())
@@ -850,6 +858,76 @@ class ScreensTest {
     rule.onAllNodesWithText("Remote key test")[0].performScrollTo(); settle(2)
     rule.onRoot().captureRoboImage("../screens/remote/R3_settings_remote_section.png")
   }
+
+  // ======================= Focus restore (v4.5) =======================
+  private fun focusRestore(l: HomeLayout, keys: List<Key>, expect: String) {
+    val st = styleState(l); val p = stylePrefix(l)
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
+    settle(5)
+    keys.forEach { rule.onRoot().performKeyInput { pressKey(it) }; advance(300) }
+    settle(2)
+    assertEquals("$l moved", "$p:$expect", focusedTag())
+    st.allApps = true; settle(2)                         // an overlay was open when the app was launched…
+    st.goHome(wasInFront = false); settle(3)             // …HOME from inside the app
+    assertEquals("$l: back from an app lands on the same tile", "$p:$expect", focusedTag())
+    st.goHome(wasInFront = true); settle(3)              // HOME again while already home
+    assertEquals("$l: HOME on home goes to the first tile", "$p:com.google.android.youtube.tv", focusedTag())
+    keys.forEach { rule.onRoot().performKeyInput { pressKey(it) }; advance(300) }
+    settle(2)
+    st.toggleFav(expect); settle(3)                      // the focused app is removed while away
+    val now = focusedTag()
+    assertTrue("$l: focus never lost after the focused tile disappears ($now)", now != null && now.startsWith("$p:"))
+  }
+  @Test fun focusRestoreRetro() = focusRestore(HomeLayout.RETRO, listOf(Key.DirectionDown, Key.DirectionDown), "com.disney.disneyplus")
+  @Test fun focusRestoreShelf() = focusRestore(HomeLayout.SHELF, listOf(Key.DirectionRight, Key.DirectionRight), "com.disney.disneyplus")
+  @Test fun focusRestoreSpace() = focusRestore(HomeLayout.SPACE, listOf(Key.DirectionRight, Key.DirectionRight), "com.disney.disneyplus")
+  @Test fun focusRestoreArcade() = focusRestore(HomeLayout.ARCADE, listOf(Key.DirectionRight, Key.DirectionRight), "com.disney.disneyplus")
+
+  /**
+   * No focus traps: a long fixed walk over every direction (into edges, corners and the controls row) never leaves
+   * focus nowhere or outside this home, reaches several tiles, and HOME then lands on the first tile.
+   */
+  private fun noFocusTraps(l: HomeLayout) {
+    val st = styleState(l); val p = stylePrefix(l)
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
+    settle(5)
+    val R = Key.DirectionRight; val L = Key.DirectionLeft; val U = Key.DirectionUp; val D = Key.DirectionDown
+    val walk = List(9) { R } + List(4) { D } + List(12) { L } + List(5) { U } + listOf(R, D, R, D, L, U, U, R, R, D, D, D, L, L)
+    val seen = LinkedHashSet<String>()
+    var drawer = 0
+    walk.forEachIndexed { i, k ->
+      rule.onRoot().performKeyInput { pressKey(k) }; advance(260)
+      if (st.allApps) {   // Down at this style's bottom edge opens All apps: focus must be in the drawer, and ↑ comes back
+        drawer++; settle(1)
+        assertEquals("$l step $i: one focused tile in All apps", 1, rule.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes().size)
+        rule.onRoot().performKeyInput { pressKey(U) }; settle(2)
+        assertFalse("$l: ↑ closed All apps", st.allApps)
+      }
+      val f = focusedTag()
+      assertTrue("$l step $i ($k): focus went to $f", f != null && f.startsWith("$p:"))
+      seen += f!!
+    }
+    println("FOCUSWALK $l tiles=${seen.size} drawerOpens=$drawer")
+    assertTrue("$l reached only $seen", seen.size >= 4)
+    st.goHome(wasInFront = true); settle(3)
+    assertEquals("$l: HOME after the walk", "$p:com.google.android.youtube.tv", focusedTag())
+  }
+  @Test fun noFocusTrapsRetro() = noFocusTraps(HomeLayout.RETRO)
+  @Test fun noFocusTrapsConsole() = noFocusTraps(HomeLayout.CONSOLE)
+  @Test fun noFocusTrapsMagazine() = noFocusTraps(HomeLayout.MAGAZINE)
+  @Test fun noFocusTrapsNeon() = noFocusTraps(HomeLayout.NEON)
+  @Test fun noFocusTrapsSpace() = noFocusTraps(HomeLayout.SPACE)
+  @Test fun noFocusTrapsComic() = noFocusTraps(HomeLayout.COMIC)
+  @Test fun noFocusTrapsArcade() = noFocusTraps(HomeLayout.ARCADE)
+  @Test fun noFocusTrapsShelf() = noFocusTraps(HomeLayout.SHELF)
+
+
+
+
+
+
 }
 
 private fun Modifier.androidx_bg() = this.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF1A2236), androidx.compose.ui.graphics.Color(0xFF0B0D14))))

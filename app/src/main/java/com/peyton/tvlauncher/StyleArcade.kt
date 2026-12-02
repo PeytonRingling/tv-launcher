@@ -60,7 +60,7 @@ fun ArcadeHome(env: HomeEnv) {
   val rowScroll by animateFloatAsState((drv.focused / cols - 1).coerceIn(0, (rows - 2).coerceAtLeast(0)).toFloat(), StyleSpring, label = "rs")
 
   Box(Modifier.fillMaxSize().background(Color(0xFF0D0716)).testTag("style-arcade").onPreviewKeyEvent { e ->
-    lastKey = e.nativeKeyEvent.eventTime + 1
+    if (e.nativeKeyEvent.action == NKey.ACTION_DOWN) lastKey = e.nativeKeyEvent.eventTime + 1   // once per press, not per DOWN+UP
     // The first navigation key only wakes the cabinet; anything else (volume, app buttons) wakes it and passes through.
     if (attract && e.nativeKeyEvent.action == NKey.ACTION_DOWN) { attract = false; RemoteKeys.isNav(e.nativeKeyEvent.keyCode) } else false
   }) {
