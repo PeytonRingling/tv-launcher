@@ -134,6 +134,16 @@ class StyleFx(private val scope: CoroutineScope, private val resumed: () -> Bool
   var returns by mutableIntStateOf(0); private set
   private var pending: StyleItem? = null
   private var launchId = 0L
+  private var dispatched = false
+  private var interrupted = false
+
+  fun pauseLaunch(): Boolean {
+    if (launching < 0 || returning) return false
+    // An overlay can arrive before the forward animation hands off to Android.
+    if (!dispatched) interrupted = true
+    return true
+  }
+
   fun activate(env: HomeEnv, items: List<StyleItem>, i: Int) {
     val it = items.getOrNull(i) ?: return
     when (it.kind) {
@@ -141,8 +151,11 @@ class StyleFx(private val scope: CoroutineScope, private val resumed: () -> Bool
       StyleItem.Kind.SETTINGS -> env.st.screen = Screen.SETTINGS
       StyleItem.Kind.APP -> if (launching < 0) scope.launch {
         launching = i; pending = it
+        dispatched = false; interrupted = false
         launch.snapTo(0f); launch.animateTo(1f, tween(LAUNCH_MS, easing = androidx.compose.animation.core.LinearEasing))
+        if (interrupted) return@launch // Resume (or restart) will reverse this animation.
         val id = ++launchId
+        dispatched = true
         env.actions.launch(it.app!!)
         delay(NO_APP_MS)
         if (id == launchId && resumed() && launching == i) returnHome(opened = false)   // nothing covered the launcher: undo the launch here
@@ -158,7 +171,7 @@ class StyleFx(private val scope: CoroutineScope, private val resumed: () -> Bool
     try { launch.animateTo(0f, tween(RETURN_MS, easing = androidx.compose.animation.core.LinearEasing)) }
     finally {
       if (launch.value == 0f && returning) {
-        if (opened) { last = pending; returns++ }
+        if (opened && dispatched) { last = pending; returns++ }
         returning = false; launching = -1
       }
     }
@@ -177,7 +190,7 @@ fun rememberStyleFx(env: HomeEnv): StyleFx {
     var pausedOnly = false
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_PAUSE -> pausedOnly = fx.launching >= 0 && !fx.returning && fx.launch.value == 1f
+        Lifecycle.Event.ON_PAUSE -> pausedOnly = fx.pauseLaunch()
         Lifecycle.Event.ON_STOP -> pausedOnly = false
         Lifecycle.Event.ON_RESUME -> {
           if (pausedOnly && fx.launching >= 0 && !fx.returning) scope.launch { fx.returnHome() }
