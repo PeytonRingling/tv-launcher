@@ -867,10 +867,15 @@ class ScreensTest {
   }
 
   // ======================= Return transition (v4.5) =======================
-  private fun comicAtDisney(): LauncherState {
+  private fun comicAtDisney(owner: androidx.lifecycle.LifecycleOwner? = null): LauncherState {
     val st = styleState(HomeLayout.COMIC)
     rule.mainClock.autoAdvance = false
-    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
+    rule.setContent {
+      val host = owner ?: androidx.compose.ui.platform.LocalLifecycleOwner.current
+      androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLifecycleOwner provides host) {
+        Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) }
+      }
+    }
     settle(5)
     repeat(2) { rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }; advance(300) }
     settle(2)
@@ -891,6 +896,26 @@ class ScreensTest {
     assertFalse("done", hasText("WHOOSH!"))
     assertTrue(hasText("LATER, BACK AT HOME\u2026"))
     assertEquals("comic:com.disney.disneyplus", focusedTag())
+  }
+
+  @Test fun pausedWithoutStoppingCanReturnAndLaunchAgain() {
+    val owner = object : androidx.lifecycle.LifecycleOwner {
+      val reg = androidx.lifecycle.LifecycleRegistry(this).apply { currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+      override val lifecycle: androidx.lifecycle.Lifecycle get() = reg
+    }
+    comicAtDisney(owner)
+    owner.reg.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+    advance(2000) // Timeout expires while covered, without a stop or a new verseSession.
+    assertTrue(hasText("ZAP!"))
+    owner.reg.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+    advance(250)
+    assertTrue(hasText("WHOOSH!"))
+    settle(2)
+    assertTrue(hasText("LATER, BACK AT HOME\u2026"))
+    assertEquals("comic:com.disney.disneyplus", focusedTag())
+    rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+    advance(700)
+    assertTrue("can launch again", hasText("ZAP!"))
   }
 
   /** The app never came up (the launcher stayed in front): the launch undoes itself instead of leaving a dark screen. */

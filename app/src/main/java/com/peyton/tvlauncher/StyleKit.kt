@@ -133,6 +133,7 @@ class StyleFx(private val scope: CoroutineScope, private val resumed: () -> Bool
   /** Completed returns from an app (keys one-shot "welcome back" touches). */
   var returns by mutableIntStateOf(0); private set
   private var pending: StyleItem? = null
+  private var launchId = 0L
   fun activate(env: HomeEnv, items: List<StyleItem>, i: Int) {
     val it = items.getOrNull(i) ?: return
     when (it.kind) {
@@ -141,15 +142,17 @@ class StyleFx(private val scope: CoroutineScope, private val resumed: () -> Bool
       StyleItem.Kind.APP -> if (launching < 0) scope.launch {
         launching = i; pending = it
         launch.snapTo(0f); launch.animateTo(1f, tween(LAUNCH_MS, easing = androidx.compose.animation.core.LinearEasing))
+        val id = ++launchId
         env.actions.launch(it.app!!)
         delay(NO_APP_MS)
-        if (resumed() && launching == i) returnHome(opened = false)   // nothing covered the launcher: undo the launch here
+        if (id == launchId && resumed() && launching == i) returnHome(opened = false)   // nothing covered the launcher: undo the launch here
       }
     }
   }
   /** Back on the launcher: reverse the launch if one is pending, else play the entry. */
   suspend fun returnHome(opened: Boolean = true) {
     if (launching < 0) { enter.snapTo(0f); enter.animateTo(1f, tween(ENTER_MS, easing = androidx.compose.animation.core.LinearEasing)); return }
+    launchId++ // Invalidate the timeout even if the same tile is launched again.
     enter.snapTo(1f)
     returning = true
     try { launch.animateTo(0f, tween(RETURN_MS, easing = androidx.compose.animation.core.LinearEasing)) }
@@ -168,7 +171,24 @@ fun rememberStyleFx(env: HomeEnv): StyleFx {
   val scope = rememberCoroutineScope()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val fx = remember { StyleFx(scope) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } }
-  // verseSession ticks every time the launcher comes back to the foreground (repeatOnLifecycle STARTED).
+  // A translucent app can pause us without stopping us. In that case STARTED never
+  // restarts, so handle the matching resume here. Full stops use verseSession below.
+  DisposableEffect(lifecycle, fx) {
+    var pausedOnly = false
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_PAUSE -> pausedOnly = fx.launching >= 0 && !fx.returning && fx.launch.value == 1f
+        Lifecycle.Event.ON_STOP -> pausedOnly = false
+        Lifecycle.Event.ON_RESUME -> {
+          if (pausedOnly && fx.launching >= 0 && !fx.returning) scope.launch { fx.returnHome() }
+          pausedOnly = false
+        }
+        else -> Unit
+      }
+    }
+    lifecycle.addObserver(observer)
+    onDispose { lifecycle.removeObserver(observer) }
+  }
   LaunchedEffect(env.st.verseSession) { fx.returnHome() }
   return fx
 }
