@@ -127,8 +127,9 @@ class ScreensTest {
   private fun advance(ms: Long) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(ms) }
 
   private val metas = HashMap<String, PhotoMeta>()
+  private var launchCalls = 0
   private val actions = object : Actions {
-    override fun launch(app: AppEntry) {}
+    override fun launch(app: AppEntry) { launchCalls++ }
     override fun appInfo(app: AppEntry) {}
     override fun systemSettings() {}
     override fun homeSettings() {}
@@ -867,15 +868,20 @@ class ScreensTest {
   }
 
   // ======================= Return transition (v4.5) =======================
-  private fun comicAtDisney(): LauncherState {
+  private fun comicAtDisney(owner: androidx.lifecycle.LifecycleOwner? = null, elapsed: Long = 700): LauncherState {
     val st = styleState(HomeLayout.COMIC)
     rule.mainClock.autoAdvance = false
-    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
+    rule.setContent {
+      val host = owner ?: androidx.compose.ui.platform.LocalLifecycleOwner.current
+      androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLifecycleOwner provides host) {
+        Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) }
+      }
+    }
     settle(5)
     repeat(2) { rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }; advance(300) }
     settle(2)
     rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-    advance(700)
+    advance(elapsed)
     assertTrue("launch shows its bang", rule.onAllNodesWithText("ZAP!").fetchSemanticsNodes().isNotEmpty())
     return st
   }
@@ -891,6 +897,47 @@ class ScreensTest {
     assertFalse("done", hasText("WHOOSH!"))
     assertTrue(hasText("LATER, BACK AT HOME\u2026"))
     assertEquals("comic:com.disney.disneyplus", focusedTag())
+  }
+
+  @Test fun pauseMidLaunchRestoresFocusWithoutOpeningAnAppBehindTheOverlay() {
+    val owner = object : androidx.lifecycle.LifecycleOwner {
+      val reg = androidx.lifecycle.LifecycleRegistry(this).apply { currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+      override val lifecycle: androidx.lifecycle.Lifecycle get() = reg
+    }
+    comicAtDisney(owner, elapsed = LAUNCH_MS / 2L)
+    owner.reg.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+    advance(LAUNCH_MS + StyleFx.NO_APP_MS + 500L)
+    assertEquals("no launch while covered", 0, launchCalls)
+    owner.reg.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+    advance(250)
+    assertTrue(hasText("WHOOSH!"))
+    settle(2)
+    assertFalse(hasText("WHOOSH!"))
+    assertTrue(hasText("MEANWHILE, AT HOME\u2026"))
+    assertEquals("comic:com.disney.disneyplus", focusedTag())
+    rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+    advance(700)
+    assertEquals("same tile launches once after resume", 1, launchCalls)
+  }
+
+  @Test fun pausedWithoutStoppingCanReturnAndLaunchAgain() {
+    val owner = object : androidx.lifecycle.LifecycleOwner {
+      val reg = androidx.lifecycle.LifecycleRegistry(this).apply { currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+      override val lifecycle: androidx.lifecycle.Lifecycle get() = reg
+    }
+    comicAtDisney(owner)
+    owner.reg.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+    advance(2000) // Timeout expires while covered, without a stop or a new verseSession.
+    assertTrue(hasText("ZAP!"))
+    owner.reg.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+    advance(250)
+    assertTrue(hasText("WHOOSH!"))
+    settle(2)
+    assertTrue(hasText("LATER, BACK AT HOME\u2026"))
+    assertEquals("comic:com.disney.disneyplus", focusedTag())
+    rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+    advance(700)
+    assertTrue("can launch again", hasText("ZAP!"))
   }
 
   /** The app never came up (the launcher stayed in front): the launch undoes itself instead of leaving a dark screen. */
