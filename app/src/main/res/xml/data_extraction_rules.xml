@@ -3,10 +3,12 @@
 <data-extraction-rules>
   <cloud-backup>
     <exclude domain="sharedpref" path="apibible_secret.xml" />
+    <exclude domain="sharedpref" path="health.xml" />
     <exclude domain="sharedpref" path="verse_cache.xml" />
   </cloud-backup>
   <device-transfer>
     <exclude domain="sharedpref" path="apibible_secret.xml" />
+    <exclude domain="sharedpref" path="health.xml" />
     <exclude domain="sharedpref" path="verse_cache.xml" />
   </device-transfer>
 </data-extraction-rules>

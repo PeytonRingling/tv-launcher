@@ -13,6 +13,15 @@ class LogicTest {
   private fun ed(vararg keys: EditKey, start: Int = 0, saved: MutableList<List<String>>? = null) =
     DockEditor(dock, start) { saved?.add(it) }.apply { keys.forEach { key(it) } }
 
+  @Test fun fullDockCannotOverflowWhenUndoingAfterAnotherAdd() {
+    val editor = DockEditor(List(MAX_DOCK) { "app$it" })
+    editor.key(EditKey.MENU)
+    editor.toggle("replacement")
+    assertFalse(editor.undoLast())
+    assertEquals(MAX_DOCK, editor.items.size)
+    assertTrue("replacement" in editor.items)
+  }
+
   @Test fun pickMoveDrop() {
     val saved = mutableListOf<List<String>>()
     val e = ed(EditKey.OK, EditKey.RIGHT, EditKey.RIGHT, EditKey.OK, saved = saved)   // pick yt, move 2 right, drop

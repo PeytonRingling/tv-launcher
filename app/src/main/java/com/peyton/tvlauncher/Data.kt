@@ -43,7 +43,7 @@ object Apps {
    * Unchanged packages return the very same [AppEntry] (same bitmaps), so a reload on every return home costs a
    * PackageManager query, not a re-decode of every icon, and an unchanged list compares equal (no recomposition).
    */
-  @Synchronized fun load(ctx: Context): List<AppEntry> {
+  @Synchronized fun load(ctx: Context, priority: Set<String> = emptySet()): List<AppEntry> {
     val pm = ctx.packageManager
     val out = LinkedHashMap<String, AppEntry>()
     // Decode at the exact on-screen pixel sizes: grid banner 146dp wide, focused dock icon ≈ 56dp × 1.22.
@@ -54,7 +54,7 @@ object Apps {
       pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(cat), 0)
     } catch (_: Exception) { emptyList() }
     for ((cat, lb) in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER to true, Intent.CATEGORY_LAUNCHER to false)) {
-      for (ri in query(cat)) {
+      for (ri in query(cat).sortedByDescending { it.activityInfo?.packageName in priority }) {
         val ai = ri.activityInfo ?: continue
         val pkg = ai.packageName
         if (pkg == ctx.packageName || out.containsKey(pkg)) continue
@@ -67,19 +67,21 @@ object Apps {
         val d = try { ri.loadIcon(pm) } catch (_: Exception) { null }
         val adaptive = d is AdaptiveIconDrawable
         val iconBmp = try { if (d is AdaptiveIconDrawable) adaptiveFull(d, tilePx) else d?.toBitmap(tilePx, tilePx) } catch (_: Exception) { null }
-        out[pkg] = entry(pkg, label, ComponentName(pkg, ai.name), bannerBmp, iconBmp, adaptive, lb).also { memo[pkg] = Memo(sig, it) }
+        out[pkg] = entry(pkg, label, ComponentName(pkg, ai.name), bannerBmp, iconBmp, adaptive, lb).copy(icon = null).also { memo[pkg] = Memo(sig, it) }
       }
     }
     memo.keys.retainAll(out.keys)
     return out.values.sortedBy { it.label.lowercase() }
   }
 
+  @Synchronized fun trim() = memo.clear()
+
   @Volatile var tilePx = 192
 
   /** Builds an entry with GPU-ready bitmaps and a normalized square tile. Call off the main thread. */
   fun entry(pkg: String, label: String, component: ComponentName?, banner: Bitmap?, icon: Bitmap?, adaptive: Boolean, leanback: Boolean): AppEntry {
     val tile = try { Tiles.make(icon, adaptive, banner, icon?.width ?: tilePx) } catch (_: Exception) { null }
-    banner?.prepareToDraw(); icon?.prepareToDraw(); tile?.prepareToDraw()
+    banner?.prepareToDraw(); tile?.prepareToDraw()
     return AppEntry(pkg, label, component, banner?.asImageBitmap(), icon?.asImageBitmap(), tintOf(tile ?: icon ?: banner), leanback, tile?.asImageBitmap())
   }
 
@@ -267,13 +269,15 @@ object Photos {
 
   /** Decodes at (about) screen size and uploads to the GPU early. Blocking: call off the main thread. */
   fun decode(ctx: Context, p: Photo, maxW: Int = 1920): Bitmap? = try {
-    val b = if (p.asset != null) ctx.assets.open(p.asset).use { BitmapFactory.decodeStream(it) }
-    else {
-      val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeFile(p.file, o)
-      var s = 1; while (o.outWidth / (s * 2) >= maxW) s *= 2
-      BitmapFactory.decodeFile(p.file, BitmapFactory.Options().apply { inSampleSize = s })
-    }
+    require(maxW > 0)
+    fun read(options: BitmapFactory.Options) = if (p.asset != null)
+      ctx.assets.open(p.asset).use { BitmapFactory.decodeStream(it, null, options) }
+    else BitmapFactory.decodeFile(p.file, options)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    read(bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxW) sample *= 2
+    val b = read(BitmapFactory.Options().apply { inSampleSize = sample })
     b?.prepareToDraw(); b
   } catch (_: Throwable) { null }
 
@@ -326,7 +330,7 @@ object Photos {
 
 // ---------------------------------------------------------------- UI state
 
-enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS }
+enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH }
 
 enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
@@ -349,6 +353,8 @@ class LauncherState(private val prefs: Prefs) {
   var dockSnapshot by mutableStateOf(listOf<AppEntry>())
   var favorites by mutableStateOf(prefs.favorites)
   var hidden by mutableStateOf(prefs.hidden)
+  var drawMs by mutableStateOf<Long?>(null)
+  var refreshMs by mutableStateOf<Long?>(null)
   var screen by mutableStateOf(Screen.HOME)
   var ambient by mutableStateOf(false)
   var place by mutableStateOf(prefs.weatherPlace)
@@ -408,6 +414,8 @@ class LauncherState(private val prefs: Prefs) {
   // ---- Remote app buttons (RemoteKeys.kt)
   /** Settings › Remote › App buttons: open apps for remote buttons that reach the launcher. On by default. */
   var appKeysOn by mutableStateOf(prefs.sp.getBoolean("appKeysOn", true))
+  var doubleKeys by mutableStateOf(RemoteKeys.parse(prefs.sp.getString("doubleKeys", null)))
+  var holdKeys by mutableStateOf(RemoteKeys.parse(prefs.sp.getString("holdKeys", null)))
   var appKeys by mutableStateOf(RemoteKeys.parse(prefs.sp.getString("appKeys", null)))
   /** Remote key test: the last key of any kind, and the last one that could be given an app. */
   var lastKey by mutableStateOf<KeySeen?>(null)
@@ -415,6 +423,17 @@ class LauncherState(private val prefs: Prefs) {
   /** Remote key test: the app list for the last button is open (BACK closes it first). */
   var remotePick by mutableStateOf(false)
   fun changeAppKeysOn(v: Boolean) { appKeysOn = v; prefs.sp.edit().putBoolean("appKeysOn", v).apply() }
+  fun bindGesture(id: RemoteKeys.ButtonId, gesture: String, target: String?) {
+    val current = when (gesture) {
+      "Double press" -> doubleKeys
+      "Hold" -> holdKeys
+      else -> return bindKey(id, target)
+    }
+    val next = if (target == null) current - id else current + (id to target)
+    if (gesture == "Hold") holdKeys = next else doubleKeys = next
+    prefs.sp.edit().putString(if (gesture == "Hold") "holdKeys" else "doubleKeys", RemoteKeys.format(next)).apply()
+  }
+
   fun bindKey(id: RemoteKeys.ButtonId, target: String?) {
     appKeys = if (target == null) appKeys - id else appKeys + (id to target)
     prefs.sp.edit().putString("appKeys", RemoteKeys.format(appKeys)).apply()
@@ -425,7 +444,7 @@ class LauncherState(private val prefs: Prefs) {
    * back from an app: close overlays but keep the tile that was focused, so the user lands where they left.
    */
   fun goHome(wasInFront: Boolean) {
-    ambient = false; menuFor = null; inputsOpen = false; moving = null; allApps = false; remotePick = false
+    ambient = false; dockEdit = null; menuFor = null; inputsOpen = false; moving = null; allApps = false; remotePick = false
     screen = Screen.HOME
     if (wasInFront) homeTick++
   }
@@ -444,6 +463,14 @@ class LauncherState(private val prefs: Prefs) {
   val favoriteApps: List<AppEntry> by androidx.compose.runtime.derivedStateOf {
     val byPkg = (if (appsLoaded) apps else dockSnapshot).associateBy { it.pkg }
     favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
+  }
+
+  fun releaseArtwork() {
+    dockSnapshot = favoriteApps
+    appsLoaded = false
+    apps = emptyList()
+    wallpaper = backdrop
+    photoOfDay = null
   }
 
   fun updateApps(list: List<AppEntry>) {

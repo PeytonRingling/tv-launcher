@@ -113,6 +113,12 @@ class WeatherLocationTest {
     assertTrue(a.st.zipStatus!!.contains("isn't a known")); assertEquals(old, a.st.place); assertEquals(old, Prefs(ctx).weatherPlace)
     assertEquals(Screen.WEATHER_ZIP, a.st.screen)
     s.status = 200; s.json = """{"places":[{"place name":"Beverly Hills","state abbreviation":"CA","latitude":"34.0901","longitude":"-118.4065"}]}"""
+    a.setZip("90210")
+    a.st.goHome(false)
+    idle { a.st.zipStatus == null }
+    assertEquals(Screen.HOME, a.st.screen)
+    assertEquals(old, a.st.place)
+    a.st.screen = Screen.WEATHER_ZIP
     a.setZip("90210"); idle { a.st.zipStatus == null }
     assertEquals("Beverly Hills, CA 90210", a.st.place!!.fullLabel); assertEquals(a.st.place, Prefs(ctx).weatherPlace)
     assertEquals(Screen.SETTINGS, a.st.screen)

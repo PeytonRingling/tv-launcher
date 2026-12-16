@@ -98,6 +98,24 @@ class RemoteKeysTest {
     assertEquals("also from ambient", KeyRoute.Open(NETFLIX), p.down(NKey.KEYCODE_STEM_1, ambient = true, map = m))
   }
 
+  @Test fun lostUpDoesNotBlockTheNextLaunch() {
+    val p = KeyPolicy()
+    val map = mapOf(265 to NETFLIX, 190 to YOUTUBE)
+    assertEquals(KeyRoute.Open(NETFLIX), p.down(265, map = map))
+    assertEquals(KeyRoute.Open(NETFLIX), p.down(265, map = map))
+    assertEquals(KeyRoute.Open(YOUTUBE), p.down(190, map = map))
+    assertEquals(KeyRoute.Swallow, p.up(265))
+    assertEquals(KeyRoute.Swallow, p.up(190))
+  }
+
+  @Test fun differentUnknownButtonsHaveIndependentReleases() {
+    val p = KeyPolicy()
+    fun press(scan: Int, down: Boolean) = p.route(0, scan, down, 0, false, false) { _, _ -> NETFLIX }
+    assertEquals(KeyRoute.Open(NETFLIX), press(470, true))
+    assertEquals(KeyRoute.Pass, press(471, false))
+    assertEquals(KeyRoute.Swallow, press(470, false))
+  }
+
   @Test fun keyTestScreenNeverOpensAnything() {
     val p = KeyPolicy(); val m = mapOf(NKey.KEYCODE_STEM_1 to NETFLIX)
     assertEquals(KeyRoute.Pass, p.down(NKey.KEYCODE_STEM_1, test = true, map = m))

@@ -29,7 +29,8 @@ import java.net.URL
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class UpdaterE2ETest {
   private val bt = (System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT") ?: "/home/box/android-sdk") + "/build-tools/34.0.0"
-  private val apks = File("../testapks")
+  // Keep CI debug fixtures separate from GitHubUpdateTest, which requires the real release signer.
+  private val apks = File("../testapks/phone").takeIf { it.isDirectory } ?: File("../testapks")
 
   private fun run(vararg cmd: String): String = ProcessBuilder(*cmd).redirectErrorStream(true).start().let { p -> p.inputStream.bufferedReader().readText().also { p.waitFor() } }
 
@@ -59,6 +60,32 @@ class UpdaterE2ETest {
   private fun get(url: String): Pair<Int, String> { val c = URL(url).openConnection() as HttpURLConnection; val code = c.responseCode
     return code to ((if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: "") }
 
+  @Test fun phoneScreensRestartAfterBeingCovered() {
+    val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+    val a = ctrl.get()
+    try {
+      a.st.screen = Screen.PHONE_UPLOAD
+      a.startPhotoServer()
+      idleUntil { a.st.upload != null }
+      ctrl.pause().stop()
+      assertEquals(null, a.st.upload)
+      ctrl.restart().start().resume()
+      idleUntil { a.st.upload != null }
+      a.st.screen = Screen.UPDATE
+      a.startUpdateServer()
+      idleUntil { a.st.update?.url != null || a.st.update?.serverError != null }
+      val hadNetwork = a.st.update!!.url != null
+      ctrl.pause().stop()
+      assertEquals(null, a.st.update?.url)
+      assertEquals("", a.st.update?.pin)
+      ctrl.restart().start().resume()
+      idleUntil { a.st.update?.url != null || a.st.update?.serverError != null }
+      if (hadNetwork) assertNotNull(a.st.update?.url)
+    } finally {
+      ctrl.pause().stop().destroy()
+    }
+  }
+
   @Test fun updateFlow() {
     // testapks/ is git-ignored (APKs + throwaway key); regenerate with tools/make-testapks.sh. Skipped, not failed, when absent.
     assumeTrue("testapks/ missing: run tools/make-testapks.sh", File(apks, "v41.apk").exists() && File(apks, "v40.apk").exists() && File(apks, "v41_otherkey.apk").exists() && File("$bt/aapt").exists())
@@ -74,7 +101,12 @@ class UpdaterE2ETest {
     a.st.screen = Screen.UPDATE
     a.startUpdateServer()
     idleUntil { a.st.update?.url != null || a.st.update?.serverError != null }
+    ctrl.pause().stop()
+    assertEquals(null, a.st.update?.url)
+    ctrl.restart().start().resume()
+    idleUntil { a.st.update?.url != null || a.st.update?.serverError != null }
     val u = a.st.update!!
+    assertNotNull(u.url)
     println("E2E server: ${u.url} ${u.serverError}")
     val port = Regex(":(\\d+)/").find(u.url ?: "http://x:8765/")!!.groupValues[1]
     val base = "http://127.0.0.1:$port"
@@ -112,7 +144,10 @@ class UpdaterE2ETest {
 
     // User allows it and comes back → onResume auto-starts the PackageInstaller session
     pm.setCanRequestPackageInstalls(true)
-    ctrl.pause().resume()
+    ctrl.pause().stop()
+    assertEquals(UpdatePhase.NEEDS_PERMISSION, a.st.update!!.phase)
+    ctrl.restart().start().resume()
+    idleUntil { a.st.update?.url != null }
     idleUntil { a.packageManager.packageInstaller.allSessions.isNotEmpty() || a.st.update?.phase == UpdatePhase.ERROR }
     println("E2E after resume: ${a.st.update!!.phase} ${a.st.update!!.message}")
     val sessions = a.packageManager.packageInstaller.allSessions
@@ -126,7 +161,8 @@ class UpdaterE2ETest {
       .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_PENDING_USER_ACTION).putExtra(Intent.EXTRA_INTENT, confirm))
     assertEquals(UpdatePhase.CONFIRM, a.st.update!!.phase)
     assertEquals("android.content.pm.action.CONFIRM_INSTALL", shadowOf(a).nextStartedActivity?.action)
-    println("E2E phone status: " + get("$base/${u.pin}/status").second)
+    val current = a.st.update!!.url!!.replace(Regex("http://[^:]+"), "http://127.0.0.1")
+    assertEquals(200, get("$current/status").first)
 
     // Cancel → error with retry; then success
     ctrl.newIntent(Intent(a, MainActivity::class.java).setAction(Updater.ACTION_STATUS).putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED))
@@ -137,7 +173,7 @@ class UpdaterE2ETest {
 
     // Leaving the screen stops the server
     a.st.screen = Screen.SETTINGS; a.stopUpdateServer()
-    val dead = runCatching { get("$base/${u.pin}") }.isFailure
+    val dead = runCatching { get(current) }.isFailure
     println("E2E server stopped: $dead"); assertTrue(dead)
     ctrl.pause().stop().destroy()
   }

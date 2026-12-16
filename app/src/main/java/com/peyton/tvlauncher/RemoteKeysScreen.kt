@@ -18,12 +18,13 @@ import kotlinx.coroutines.delay
 /** "Remote key test": shows what the last button sent and lets a button open an app (Settings › Remote). */
 @Composable
 fun RemoteKeysScreen(st: LauncherState) {
+  var gesture by remember { mutableStateOf("Press") }
   val first = remember { FocusRequester() }
   LaunchedEffect(st.remotePick) { delay(50); tryFocus(first) }
   DisposableEffect(Unit) { onDispose { st.remotePick = false } }
   val last = st.lastKey; val bind = st.lastBindable
   fun appLabel(t: String) = when (t) {
-    RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"
+    RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"
     else -> st.apps.firstOrNull { it.pkg == t }?.label ?: "$t (not installed)"
   }
   Box(Modifier.fillMaxSize()) {
@@ -38,13 +39,14 @@ fun RemoteKeysScreen(st: LauncherState) {
           T(last?.let { RemoteKeys.name(it.code) } ?: "Press any button", 30.sp, weight = FontWeight.Medium)
           Spacer(Modifier.height(6.dp))
           T(last?.let { "keycode ${it.code}  ·  scancode ${it.scan}" } ?: "Its keycode and scancode show up here.", 17.sp, color = Ink.copy(alpha = 0.8f))
+          last?.deliveryMs?.let { T("Android event to launcher  ·  $it ms", 13.sp, color = Ink.copy(alpha = 0.7f)) }
           if (!last?.device.isNullOrBlank()) T("from ${last!!.device}", 13.sp, Modifier.padding(top = 4.dp), color = Ink.copy(alpha = 0.55f))
         }
         Spacer(Modifier.height(18.dp))
         T("Buttons pressed here never open anything, so you can test them safely.", 14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 2)
         Spacer(Modifier.height(10.dp))
         T("If a button like Netflix shows nothing at all, the TV handles it before any app sees it. On Google TV that " +
-          "usually means it is waiting for the Google TV home, which may be turned off. TV Launcher can't catch those buttons.",
+          "can happen when Google TV Home is disabled. See docs/REMOTE_KEYS.md for the restore command.",
           14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 5)
         Spacer(Modifier.height(10.dp))
         T("Press BACK to return to Settings.", 13.sp, color = Ink.copy(alpha = 0.55f))
@@ -53,17 +55,23 @@ fun RemoteKeysScreen(st: LauncherState) {
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         if (st.remotePick && bind != null) {
           val id = RemoteKeys.ButtonId.of(bind.code, bind.scan)!!
-          SectionLabel("Open with ${buttonLabel(bind.code, bind.scan)}")
-          SettingRow("All apps", null, { st.bindKey(id, RemoteKeys.ALL_APPS); st.remotePick = false }, fr = first)
-          SettingRow("Android TV settings", null, { st.bindKey(id, RemoteKeys.SETTINGS); st.remotePick = false })
-          st.visibleApps.sortedBy { it.label.lowercase() }.forEach { a -> SettingRow(a.label, null, { st.bindKey(id, a.pkg); st.remotePick = false }) }
+          SectionLabel("$gesture · ${buttonLabel(bind.code, bind.scan)}")
+          SettingRow("Reset", null, { st.bindGesture(id, gesture, null); st.remotePick = false }, fr = first)
+          SettingRow("TV inputs / HDMI", null, { st.bindGesture(id, gesture, RemoteKeys.INPUTS); st.remotePick = false })
+          SettingRow("All apps", null, { st.bindGesture(id, gesture, RemoteKeys.ALL_APPS); st.remotePick = false })
+          SettingRow("Android TV settings", null, { st.bindGesture(id, gesture, RemoteKeys.SETTINGS); st.remotePick = false })
+          st.visibleApps.sortedBy { it.label.lowercase() }.forEach { a -> SettingRow(a.label, null, { st.bindGesture(id, gesture, a.pkg); st.remotePick = false }) }
         } else {
           SectionLabel("This button")
           if (bind == null) SettingRow("Press a remote button to set it up", null, {}, fr = first)
           else {
+            // Display the same fallback policy used when the button is pressed.
+            val now = RemoteKeys.target(bind.code, bind.scan, st.appKeys, st.appKeysOn) { pkg -> st.apps.any { it.pkg == pkg } }
+            SettingRow("Open with ${buttonLabel(bind.code, bind.scan)}", now?.let { appLabel(it) } ?: "Choose", { gesture = "Press"; st.remotePick = true }, fr = first)
             val id = RemoteKeys.ButtonId.of(bind.code, bind.scan)!!
-            val now = st.appKeys[id] ?: RemoteKeys.DEFAULTS[id]?.firstOrNull()
-            SettingRow("Open with ${buttonLabel(bind.code, bind.scan)}", now?.let { appLabel(it) } ?: "Choose", { st.remotePick = true }, fr = first)
+            SettingRow("Double press", st.doubleKeys[id]?.let { appLabel(it) } ?: "Off", { gesture = "Double press"; st.remotePick = true })
+            SettingRow("Hold", st.holdKeys[id]?.let { appLabel(it) } ?: "Off", { gesture = "Hold"; st.remotePick = true })
+            T("Extra gestures apply on the launcher and delay single presses.", 13.sp, maxLines = 2)
           }
           val flip = { st.changeAppKeysOn(!st.appKeysOn) }
           SettingRow("Built-in app buttons", if (st.appKeysOn) "On" else "Off", flip, flip, flip)
