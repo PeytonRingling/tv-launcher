@@ -31,7 +31,7 @@ jobs:
         run: ./gradlew --max-workers=2 -PAPI_BIBLE_KEY= :app:assembleDebug
       - name: Build isolated phone updater fixtures with the runner's debug identity
         run: |
-          tools/make-testapks.sh testapks/phone
+          FIXTURE_VARIANT=debug tools/make-testapks.sh testapks/phone
           for file in v40.apk v41.apk v41_otherkey.apk; do
             test -s "testapks/phone/$file"
           done
