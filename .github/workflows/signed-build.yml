@@ -1,45 +1,29 @@
-name: Build verified TV APK
+name: Publish verified TV Launcher 4.6
 on:
   workflow_dispatch:
-
 permissions:
-  contents: read
-
+  actions: read
+  contents: write
 jobs:
-  signed:
-    if: github.ref == 'refs/heads/main' && github.repository == 'PeytonRingling/tv-launcher'
+  publish:
+    if: github.ref == 'refs/heads/release/v4.6-verified-apk' && github.repository == 'PeytonRingling/tv-launcher'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install Android build tools
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"'
-      - name: Build and check package, version, certificate and public contents
+      - name: Verify existing signed build and publish v4.6
         env:
-          TVL_KEYSTORE_B64: ${{ secrets.TVL_KEYSTORE_B64 }}
-          TVL_STORE_PASSWORD: ${{ secrets.TVL_STORE_PASSWORD }}
-          TVL_KEY_ALIAS: ${{ secrets.TVL_KEY_ALIAS }}
-          TVL_KEY_PASSWORD: ${{ secrets.TVL_KEY_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: PeytonRingling/tv-launcher
         run: |
           set -euo pipefail
-          : "${TVL_KEYSTORE_B64:?Missing TVL_KEYSTORE_B64}"
-          umask 077
-          export TVL_STORE_FILE="$RUNNER_TEMP/launcher.keystore"
-          trap 'rm -f "$TVL_STORE_FILE"' EXIT
-          printf %s "$TVL_KEYSTORE_B64" | base64 --decode > "$TVL_STORE_FILE"
-          unset TVL_KEYSTORE_B64
-          test -s "$TVL_STORE_FILE"
-          tools/release.sh 18 4.6
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verified-tv-launcher
-          path: release/tv-launcher-v4.6-vc18.apk
-          if-no-files-found: error
-          retention-days: 7
+          test "$(gh api repos/PeytonRingling/tv-launcher/releases/latest --jq .tag_name)" = "v4.5.1"
+          gh run download 49939120226 -n verified-tv-launcher
+          echo "178e00a6199b230bab9ff283a1d4e710d104cb373088ce222980bc272d10e303  tv-launcher-v4.6-vc18.apk" | sha256sum -c -
+          gh release create v4.6 tv-launcher-v4.6-vc18.apk --repo PeytonRingling/tv-launcher --target 7a2c562c7cc902616d5c157c9a034ed76a7e6c1a --title "TV Launcher 4.6" --latest --notes 'Install on your TV from **Settings → System → Update launcher → Check GitHub for updates**. Choose **Install 4.6 from GitHub** and confirm on the TV.
+
+          - Set double presses, holds and HDMI shortcuts in Remote key test. Single presses remain immediate by default.
+          - Optional streaming button support in other apps is available in Android Accessibility settings. Some TVs intercept branded buttons before they reach the launcher.
+          - Home reuses app artwork and refreshes the list when apps change. Diagnostics shows startup time, memory and storage.
+          - Fixes QR updates after visiting Android settings, stale daily photos, ZIP lookup navigation and dock editing.
+
+          Build 18 · APK SHA-256 `178e00a6199b230bab9ff283a1d4e710d104cb373088ce222980bc272d10e303`'
