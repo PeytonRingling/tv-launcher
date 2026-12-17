@@ -1,5 +1,24 @@
 # Remote app buttons (Netflix, YouTube, Prime Video…)
 
+## When only Netflix works
+
+First open **Settings → Remote → Remote key test**. Press each branded button once.
+The timing line measures Android event delivery only. A low value followed by a slow launch points to app startup or work after delivery.
+For a button that appears, choose **Open with** and select the app. If the screen stays unchanged
+and you previously disabled Google TV Home, run this on a computer connected to the TV over ADB.
+
+```bash
+TV="<tv-ip>" scripts/set-default-launcher.sh --restore-buttons
+```
+
+Replace `<tv-ip>` with the TV address. This enables Google TV Home, requests TV Launcher as Home
+again and checks which app Android selected. It leaves the setup wizard alone. Some firmware
+restores the stock Home app after a reboot. To return to a previously disabled stock launcher,
+use `--disable-stock` again, which can also disable the branded buttons.
+
+Version 4.5.2 launches known apps directly on the first press and recovers when Android delivers
+the release event to the app you just opened. Held buttons launch once. Apps still need time to start.
+
 ## Why a button can stop working with TV Launcher as Home
 On Google TV the app buttons usually never reach the app on screen. Android's window manager takes the press first
 and hands it to the TV's home app:
@@ -15,8 +34,20 @@ dropped without any error. Published reports for Hisense, TCL, Sony and Chromeca
 with launcherx off, YouTube, Prime Video, Disney+ (and on some remotes Netflix) do nothing. On many Hisense remotes
 Netflix is answered by a separate MediaTek service (`com.mstar.netflixobserver`) and keeps working.
 
-No launcher can catch a press the window manager consumed, short of an accessibility key filter. TV Launcher doesn't
-use one: on Hisense they cause a double-jump D-pad bug and stop a held volume key from repeating.
+## Optional system-wide buttons in 4.6
+
+In Settings → Remote → Streaming buttons in other apps, open Android Accessibility settings
+and enable **TV Launcher streaming buttons** only if you want branded buttons handled outside Home.
+Android grants key filtering permission. The service handles recognized streaming keycodes only,
+does not request window content and keeps no key history. It passes through navigation, volume,
+power and unknown keys. Disable it if the TV starts skipping D-pad positions or volume stops repeating.
+Some firmware handles buttons before even this filter sees them. A mapping to a launcher menu works
+only in the launcher.
+
+On Home, **Remote key test** lets you set a single action, a double press (280 ms window after release)
+or a hold (550 ms). Select **Reset** to remove a gesture. Assign **TV inputs / HDMI** for a quick source
+picker. Adding a gesture delays the normal tap until release or the end of the double-press window.
+The test screen displays the button without triggering the shortcut.
 
 ## What TV Launcher does (v4.5)
 * **Never swallows keys it doesn't use.** Only D-pad, OK/Enter, Back and Menu are ever consumed. Waking from ambient

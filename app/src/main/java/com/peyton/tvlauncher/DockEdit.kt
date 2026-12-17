@@ -110,6 +110,7 @@ class DockEditor(initial: List<String>, startFocus: Int = 0, private val onChang
 
   fun undoLast(): Boolean {
     val (p, i) = undo ?: return false
+    if (items.size >= MAX_DOCK) return false
     if (p in items) { undo = null; return false }
     val l = items.toMutableList(); l.add(i.coerceIn(0, l.size), p)
     items = l; focus = l.indexOf(p); undo = null; onChange(l)
@@ -328,7 +329,7 @@ fun AddAppsChecklist(st: LauncherState, ed: DockEditor) {
         Spacer(Modifier.width(12.dp))
         T("${ed.items.size} of $MAX_DOCK", 15.sp, Modifier.padding(bottom = 3.dp), color = Ink.copy(alpha = 0.65f))
         Spacer(Modifier.weight(1f))
-        T("OK  Add / remove     BACK  Done", 12.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.75f))
+        T(if (ed.items.size >= MAX_DOCK) "Dock full · Remove an app first" else "OK  Add / remove     BACK  Done", 12.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.75f))
       }
       // Current dock order
       Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0x1FFFFFFF)).padding(horizontal = 14.dp, vertical = 10.dp),

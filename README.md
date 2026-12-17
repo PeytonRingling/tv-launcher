@@ -1,8 +1,22 @@
-# TV Launcher v1 — a clean home screen for Google TV (built for a Hisense Google TV)
+# TV Launcher — a clean home screen for Google TV (built for a Hisense Google TV)
 
 A replacement **Home screen** app. It is *not* a new operating system: Google TV, the Play Store, your apps,
 updates and Chromecast keep working underneath. Uninstall it (or run `scripts/restore-stock-launcher.sh`) and the TV
 is exactly as before. Everything is driven by the remote's D-pad.
+
+## 4.6 (build 18, unreleased)
+
+- **Settings → Remote → Remote key test** lets you assign a press, double press or hold to an app, Android settings, All apps or the HDMI input menu. Single presses are immediate by default.
+- Optional **Streaming buttons in other apps** opens Android Accessibility settings. Read [remote setup](docs/REMOTE_KEYS.md) before enabling the filter.
+- **Settings → System → Diagnostics** shows activity startup and app refresh timings, storage, RAM, network status and the last uncaught Java exception type. Clear the local record from this screen.
+- Home reuses cached activities. Package changes refresh the app list, and the launcher can free artwork under memory pressure while keeping the dock ready.
+
+### Also included from the 4.5.2 development build
+
+- [Remote setup and recovery](docs/REMOTE_KEYS.md) for TVs where only Netflix opens.
+- Home closes dock editing. A full dock offers editing instead of silently ignoring a new app.
+- The updater refreshes its QR code after a trip to Android settings. Leaving ZIP entry cancels the lookup.
+- Daily photos and wallpapers follow the TV calendar. Deleting photos clears the daily preview.
 
 ## What's in it
 - **Home**: big clock + date, live weather (Open-Meteo, no account/key; location from a ZIP code entered in Settings › Weather location), a **Favorites** row and an

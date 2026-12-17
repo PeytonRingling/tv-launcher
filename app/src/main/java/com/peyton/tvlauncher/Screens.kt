@@ -45,6 +45,7 @@ import kotlin.random.Random
 interface Actions : AmbientSource {
   fun launch(app: AppEntry)
   fun appInfo(app: AppEntry)
+  fun remoteSettings() {}
   fun systemSettings()
   fun homeSettings()
   fun inputs(): List<MenuItem>
@@ -62,6 +63,7 @@ interface Actions : AmbientSource {
   fun checkGitHub() {}
   /** Looks up the ZIP and, if it resolves, saves it as the weather location. */
   fun setZip(zip: String) {}
+  fun cancelZip() {}
   fun installFromGitHub() {}
   /** Same LAN server in "API.Bible key" mode; runs only while that screen is open. */
   fun startKeyServer() {}
@@ -90,6 +92,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) {
       Screen.CLOCK -> ClockSettings(st, actions)
       Screen.WEATHER_ZIP -> ZipScreen(st, actions)
       Screen.VERSE_KEY -> VerseKeyScreen(st, actions)
+      Screen.HEALTH -> HealthScreen(st)
       Screen.REMOTE_KEYS -> RemoteKeysScreen(st)
     }
     val a by animateFloatAsState(if (st.ambient) 1f else 0f, tween(if (st.ambient) 1600 else 350), label = "amb")
@@ -187,7 +190,10 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         val flipKeys = { st.changeAppKeysOn(!st.appKeysOn) }
         SettingRow("Built-in app buttons", if (st.appKeysOn) "On" else "Off", flipKeys, flipKeys, flipKeys)
         SettingRow("Remote key test", if (st.appKeys.isEmpty()) "Set up buttons" else "${st.appKeys.size} set up", { st.screen = Screen.REMOTE_KEYS })
+        SettingRow("Streaming buttons in other apps", "Accessibility settings", { actions.remoteSettings() })
+        T("Optional • Enable TV Launcher streaming buttons to filter branded keys. Turn off if volume or navigation repeats change.", 13.sp, maxLines = 3)
         Section("System")
+        SettingRow("Diagnostics", "Performance & storage", { st.screen = Screen.HEALTH })
         val ghNew = st.gh.release?.takeIf { st.gh.phase == GhPhase.AVAILABLE }
         SettingRow("Update launcher", if (ghNew != null) "●  ${ghNew.versionName} available" else st.versionLabel.ifEmpty { "From phone" }, { st.screen = Screen.UPDATE })
         SettingRow("Android TV settings", null, { actions.systemSettings() })
@@ -461,6 +467,7 @@ private fun GitHubRow(st: LauncherState, actions: Actions, fr: FocusRequester?) 
 /** 5-digit picker for the remote: ▲▼ change the digit, ◀▶ move, number keys type, OK saves. BACK cancels. */
 @Composable
 fun ZipScreen(st: LauncherState, actions: Actions) {
+  DisposableEffect(actions) { onDispose { actions.cancelZip() } }
   val entry = remember { ZipEntry(st.place?.zip) }
   var tick by remember { mutableIntStateOf(0) }   // ZipEntry is plain state; bump to redraw
   val fr = remember { FocusRequester() }
@@ -479,6 +486,7 @@ fun ZipScreen(st: LauncherState, actions: Actions) {
           .onPreviewKeyEvent { e ->
             val n = e.nativeKeyEvent
             if (n.keyCode == android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+            if (busy) return@onPreviewKeyEvent true
             if (n.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent n.keyCode != android.view.KeyEvent.KEYCODE_BACK
             when (entry.key(n.keyCode)) {
               ZipEntry.Result.CHANGED -> { tick++; if (err != null) st.zipStatus = null; true }

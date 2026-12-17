@@ -41,6 +41,7 @@ object RemoteKeys {
 
   /** Targets that aren't apps. */
   const val ALL_APPS = "@allapps"
+  const val INPUTS = "@inputs"
   const val SETTINGS = "@settings"
 
   /**
@@ -89,7 +90,7 @@ object RemoteKeys {
 }
 
 /** Last key seen by the launcher (shown on the Remote key test screen). */
-data class KeySeen(val code: Int, val scan: Int, val device: String, val at: Long)
+data class KeySeen(val code: Int, val scan: Int, val device: String, val at: Long, val deliveryMs: Long? = null)
 
 /** What [MainActivity.dispatchKeyEvent] does with one key event. Pure, so the whole policy is unit-tested. */
 sealed interface KeyRoute {
@@ -105,16 +106,22 @@ sealed interface KeyRoute {
   data object Swallow : KeyRoute
 }
 
-/** The launcher-wide key policy. Keeps the one piece of state it needs: the key whose UP must be swallowed. */
+/** The launcher-wide key policy. Keeps the one piece of state it needs: the presses whose UP must be swallowed. */
 class KeyPolicy {
-  private var swallowUp = -1
+  private val handled = mutableSetOf<RemoteKeys.ButtonId>()
   fun route(code: Int, scan: Int, down: Boolean, repeat: Int, ambient: Boolean, keyTest: Boolean, open: (Int, Int) -> String?): KeyRoute {
-    if (code == swallowUp && code != -1) { if (!down) swallowUp = -1; return KeyRoute.Swallow }
+    val id = RemoteKeys.ButtonId.of(code, scan)
+    // Launching another activity can send UP to a different window. A fresh DOWN always starts a press.
+    if (id != null) {
+      if (!down) return if (handled.remove(id)) KeyRoute.Swallow else KeyRoute.Pass
+      if (repeat > 0 && id in handled) return KeyRoute.Swallow
+      if (repeat == 0) handled.remove(id)
+    }
     // The key test screen records everything and opens nothing, so a button can be inspected without launching.
     val t = if (keyTest || !down || repeat > 0) null else open(code, scan)
-    if (t != null) { swallowUp = code; return KeyRoute.Open(t) }
+    if (t != null) { if (id != null) handled.add(id); return KeyRoute.Open(t) }
     if (ambient && down) {
-      if (RemoteKeys.isNav(code)) { swallowUp = code; return KeyRoute.WakeAndSwallow }
+      if (RemoteKeys.isNav(code)) { if (id != null) handled.add(id); return KeyRoute.WakeAndSwallow }
       return KeyRoute.WakeAndPass
     }
     return KeyRoute.Pass

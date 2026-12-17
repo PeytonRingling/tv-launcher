@@ -845,6 +845,8 @@ class ScreensTest {
     assertEquals("focus didn't move", "arcade:com.google.android.youtube.tv", focusedTag())
   }
 
+  @Test fun diagnosticsScreen() = shot("../remote/diagnostics", state()) { it.screen = Screen.HEALTH }
+
   @Test fun remoteKeyTestScreen() {
     val st = state()
     st.lastKey = KeySeen(android.view.KeyEvent.KEYCODE_STEM_1, 470, "SmartRC Consumer Control", 0)

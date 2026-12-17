@@ -29,5 +29,22 @@ jobs:
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"'
       - name: Build debug APK
         run: ./gradlew --max-workers=2 -PAPI_BIBLE_KEY= :app:assembleDebug
+      - name: Build isolated phone updater fixtures with the runner's debug identity
+        run: |
+          FIXTURE_VARIANT=debug tools/make-testapks.sh testapks/phone
+          for file in v40.apk v41.apk v41_otherkey.apk; do
+            test -s "testapks/phone/$file"
+          done
+      - name: Fetch the Robolectric 4.13 Android 34 runtime once
+        run: |
+          version=14-robolectric-10818077-i6
+          path=org/robolectric/android-all-instrumented/$version
+          jar=android-all-instrumented-$version.jar
+          mkdir -p "$HOME/.m2/repository/$path"
+          cd "$HOME/.m2/repository/$path"
+          for base in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl --fail --location --retry 2 --max-time 120 "$base/$path/$jar" -o "$jar"; then break; fi
+          done
+          echo "7d7c075c4194778786c3e00e7aaa4f44feb6a5be68c0b194f5043a762c3f0927  $jar" | sha256sum --check
       - name: Run unit and Robolectric UI tests
         run: ./gradlew --max-workers=2 -PAPI_BIBLE_KEY= :app:testDebugUnitTest

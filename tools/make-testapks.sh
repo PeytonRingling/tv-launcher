@@ -10,9 +10,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:-testapks}"; mkdir -p "$OUT"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/home/box/android-sdk}}"; BT="$SDK/build-tools/34.0.0"
-APK=app/build/outputs/apk/release/app-release.apk
-./gradlew -q assembleRelease -Pvc=5 -Pvn=4.0 && cp "$APK" "$OUT/v40.apk"
-./gradlew -q assembleRelease -Pvc=6 -Pvn=4.1 && cp "$APK" "$OUT/v41.apk"
+# PRs use the normal Android debug variant, which owns its own signing configuration.
+# Local release-certificate tests still default to the signed release variant.
+case "${FIXTURE_VARIANT:-release}" in
+  debug) task=assembleDebug; APK=app/build/outputs/apk/debug/app-debug.apk ;;
+  release) task=assembleRelease; APK=app/build/outputs/apk/release/app-release.apk ;;
+  *) echo "Expected debug or release" >&2; exit 2 ;;
+esac
+./gradlew -q "$task" -Pvc=5 -Pvn=4.0 -PAPI_BIBLE_KEY=
+cp "$APK" "$OUT/v40.apk"
+./gradlew -q "$task" -Pvc=6 -Pvn=4.1 -PAPI_BIBLE_KEY=
+cp "$APK" "$OUT/v41.apk"
 [ -f "$OUT/other.jks" ] || keytool -genkeypair -keystore "$OUT/other.jks" -storepass otherpass -keypass otherpass \
   -alias other -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Not Peyton" >/dev/null
 "$BT/apksigner" sign --ks "$OUT/other.jks" --ks-pass pass:otherpass --ks-key-alias other \
@@ -20,4 +28,4 @@ APK=app/build/outputs/apk/release/app-release.apk
 for f in "$OUT"/v40.apk "$OUT"/v41.apk "$OUT"/v41_otherkey.apk; do
   echo "$f: $("$BT/aapt" dump badging "$f" | head -1 | grep -o "versionCode='[0-9]*'") $("$BT/apksigner" verify --print-certs "$f" | grep -o 'SHA-256 digest: [0-9a-f]*')"
 done
-echo "Done. Rebuild your real release afterwards (assembleRelease -Pvc=<n> -Pvn=<x.y>); this left app-release.apk at vc 6."
+echo "Done. Rebuild $APK with the intended version before distribution."

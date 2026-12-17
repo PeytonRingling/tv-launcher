@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -39,13 +40,19 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity(), Actions {
   internal lateinit var st: LauncherState
   private var lastInput = SystemClock.uptimeMillis()
+  private val gestures = ShortcutGestures { target ->
+    stopAmbient()
+    openKeyTarget(target, st.apps.firstOrNull { it.pkg == target }?.let { shortcutIntent(it) })
+  }
   private val keys = KeyPolicy()
   private var ambientJob: Job? = null
   private var loadJob: Job? = null
 
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val createdAt = SystemClock.uptimeMillis()
     super.onCreate(savedInstanceState)
+    LauncherHealth.install(this)
     WindowCompat.setDecorFitsSystemWindows(window, false)
     WindowInsetsControllerCompat(window, window.decorView).apply {
       hide(WindowInsetsCompat.Type.systemBars())
@@ -58,6 +65,15 @@ class MainActivity : ComponentActivity(), Actions {
     st.dockSnapshot = DockCache.load(this)
     DockCache.loadBackdrop(this)?.let { st.backdrop = it; st.wallpaper = it }   // sharp wallpaper crossfades in over it
     setContent { LauncherRoot(st, this) }
+    window.decorView.doOnPreDraw { st.drawMs = SystemClock.uptimeMillis() - createdAt }
+    val filter = android.content.IntentFilter().apply {
+      addAction(Intent.ACTION_PACKAGE_ADDED)
+      addAction(Intent.ACTION_PACKAGE_REMOVED)
+      addAction(Intent.ACTION_PACKAGE_CHANGED)
+      addAction(Intent.ACTION_PACKAGE_REPLACED)
+      addDataScheme("package")
+    }
+    androidx.core.content.ContextCompat.registerReceiver(this, packages, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     // Keep the snapshot in step with the live dock (after loads, edits, installs/uninstalls), off the main thread.
     lifecycleScope.launch {
       androidx.compose.runtime.snapshotFlow { if (st.appsLoaded) st.favoriteApps else null }
@@ -75,7 +91,7 @@ class MainActivity : ComponentActivity(), Actions {
           st.allApps -> st.allApps = false
           st.moving != null -> st.moving = null
           st.remotePick -> st.remotePick = false
-          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS) -> st.screen = Screen.SETTINGS
+          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH) -> st.screen = Screen.SETTINGS
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
         }
@@ -93,21 +109,9 @@ class MainActivity : ComponentActivity(), Actions {
     Updater.pendingFile(this).delete()
 
     // Background photo worker finished one photo → refresh thumbnails / ambient plan.
-    Ingest.onDone = { runOnUiThread { st.photoMetaTick++; if (!Ingest.busy) lifecycleScope.launch { st.myPhotos = withContext(Dispatchers.IO) { MyPhotos.list(this@MainActivity) } } } }
+    Ingest.onDone = ingestDone
     loadPhotos()
-    // Weather: refresh every 30 min while visible.
-    lifecycleScope.launch {
-      repeatOnLifecycle(Lifecycle.State.STARTED) {
-        // Restarts immediately when the ZIP changes; nothing to fetch until one is set.
-        androidx.compose.runtime.snapshotFlow { st.place }.collectLatest { p ->
-          while (p != null) {
-            val stale = st.weather?.let { System.currentTimeMillis() - it.fetchedAt > 25 * 60_000 } ?: true
-            if (stale) withContext(Dispatchers.IO) { WeatherApi.fetchJson(p) }?.let { if (st.place == p) st.setWeatherJson(it) }
-            delay(30 * 60_000L)
-          }
-        }
-      }
-    }
+    weather.start()
     // Private builds only: move a compiled-in API.Bible key into private storage once (retries on network errors).
     if (BuildConfig.API_BIBLE_SEED.isNotEmpty()) lifecycleScope.launch {
       while (!st.verseKey) {
@@ -129,6 +133,15 @@ class MainActivity : ComponentActivity(), Actions {
           if (v != st.verse) st.verse = v
           val every = if (st.verse == null) 15 * 60_000L else 6 * 60 * 60_000L
           if (st.verseKey && (today != lastDay || now - lastPass > every)) { syncVerse(); lastPass = now; lastDay = today }
+          delay(60_000)
+        }
+      }
+    }
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        while (true) {
+          dailyPhoto.refresh()
+          if (st.wallpaperChoice < 0 && lastWallDay != java.time.LocalDate.now().toEpochDay() && st.wallpapers.isNotEmpty()) wallpaperChanged()
           delay(60_000)
         }
       }
@@ -156,13 +169,19 @@ class MainActivity : ComponentActivity(), Actions {
   override fun onResume() {
     super.onResume()
     lastInput = SystemClock.uptimeMillis()
-    reloadApps()
-    st.inputs = loadInputs()
+    RemoteShortcutService.launcherActive = true
+    if (!st.appsLoaded || dirtyApps || SystemClock.uptimeMillis() - lastScan > 300_000L) reloadApps()
+    if (trimmed) {
+      trimmed = false
+      wallpaperChanged()
+      dailyPhoto.refresh()
+    }
+    inputJob?.cancel()
+    inputJob = lifecycleScope.launch { st.inputs = withContext(Dispatchers.IO) { loadInputs() } }
     loadRecents()
-    loadPhotoOfDay()
     st.canInstall = Updater.canInstall(this)
     if (st.update?.phase == UpdatePhase.NEEDS_PERMISSION && st.canInstall) installPending()
-    if (st.wallpaperChoice < 0 && lastWallDay != System.currentTimeMillis() / 86_400_000L && st.wallpapers.isNotEmpty()) wallpaperChanged()
+
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -172,14 +191,52 @@ class MainActivity : ComponentActivity(), Actions {
       // onNewIntent runs before onResume when HOME brings the launcher back from an app.
       val inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
       stopAmbient()
+      gestures.cancel()
       st.goHome(inFront)
     }
   }
 
-  private fun reloadApps() {
+  private var inputJob: Job? = null
+  private var lastScan = 0L
+  private var dirtyApps = true
+  private var trimmed = false
+  private val packages = object : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: android.content.Context, intent: Intent) {
+      dirtyApps = true
+      if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reloadApps(250)
+    }
+  }
+
+  override fun onPause() {
+    RemoteShortcutService.launcherActive = false
+    gestures.cancel()
+    super.onPause()
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+      level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+    lifecycleScope.launch(Dispatchers.IO) { Apps.trim() }
+    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+      loadJob?.cancel()
+      wallJob?.cancel()
+      dailyPhoto.invalidate()
+      st.releaseArtwork()
+      trimmed = true
+    }
+  }
+
+  private fun reloadApps(debounce: Long = 0) {
     loadJob?.cancel()
     loadJob = lifecycleScope.launch {
-      val list = withContext(Dispatchers.IO) { Apps.load(this@MainActivity) }
+      delay(debounce)
+      val started = SystemClock.uptimeMillis()
+      val priority = (st.favorites + st.recents).toSet()
+      val list = withContext(Dispatchers.IO) { Apps.load(this@MainActivity, priority) }
+      lastScan = SystemClock.uptimeMillis()
+      st.refreshMs = lastScan - started
+      dirtyApps = false
       st.updateApps(list)
     }
   }
@@ -189,30 +246,42 @@ class MainActivity : ComponentActivity(), Actions {
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     lastInput = SystemClock.uptimeMillis()
     val keyTest = st.screen == Screen.REMOTE_KEYS
+    if (keyTest) gestures.cancel()
     if (keyTest && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-      val seen = KeySeen(event.keyCode, event.scanCode, event.device?.name ?: "", event.eventTime)
+      val seen = KeySeen(event.keyCode, event.scanCode, event.device?.name ?: "", event.eventTime, (lastInput - event.eventTime).coerceAtLeast(0L))
       st.lastKey = seen
-      if (!RemoteKeys.isReserved(event.keyCode) && RemoteKeys.ButtonId.of(event.keyCode, event.scanCode) != null) st.lastBindable = seen
+      if (!st.remotePick && !RemoteKeys.isReserved(event.keyCode) && RemoteKeys.ButtonId.of(event.keyCode, event.scanCode) != null) st.lastBindable = seen
     }
+    if (!keyTest && gestures.handle(event, st)) return true
+    var resolved: Intent? = null
     val route = keys.route(event.keyCode, event.scanCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount, st.ambient, keyTest) { c, s ->
-      RemoteKeys.target(c, s, st.appKeys, st.appKeysOn) { Apps.canOpen(this, it) }
+      RemoteKeys.target(c, s, st.appKeys, st.appKeysOn) { pkg ->
+        val app = (if (st.appsLoaded) st.apps else st.dockSnapshot).firstOrNull { it.pkg == pkg }
+        resolved = app?.let { shortcutIntent(it) } ?: Apps.intentFor(this, pkg)
+        resolved != null
+      }
     }
     return when (route) {
       KeyRoute.Swallow -> true
       KeyRoute.WakeAndSwallow -> { stopAmbient(); true }
       KeyRoute.WakeAndPass -> { stopAmbient(); super.dispatchKeyEvent(event) }
-      is KeyRoute.Open -> { stopAmbient(); openKeyTarget(route.target); true }
+      is KeyRoute.Open -> { stopAmbient(); openKeyTarget(route.target, resolved); true }
       KeyRoute.Pass -> super.dispatchKeyEvent(event)
     }
   }
 
   /** A remote app button that reached the launcher: open its app (or All apps / Settings). */
-  private fun openKeyTarget(t: String) {
+  private fun openKeyTarget(t: String, resolved: Intent?) {
     when (t) {
-      RemoteKeys.ALL_APPS -> { st.menuFor = null; st.inputsOpen = false; st.screen = Screen.HOME; st.allApps = true }
+      RemoteKeys.ALL_APPS -> { st.goHome(false); st.allApps = true }
+      RemoteKeys.INPUTS -> { st.goHome(false); st.inputsOpen = true }
       RemoteKeys.SETTINGS -> systemSettings()
-      else -> st.apps.firstOrNull { it.pkg == t }?.let { launch(it) }
-        ?: Apps.intentFor(this, t)?.let { if (!start(it)) Toast.makeText(this, "Couldn't open that app", Toast.LENGTH_SHORT).show() }
+      else -> {
+        // A package upgrade may have changed the cached launcher activity.
+        if ((resolved != null && start(resolved)) || Apps.intentFor(this, t)?.let { start(it) } == true)
+          launched(t, st.apps.firstOrNull { it.pkg == t }?.label ?: t)
+        else Toast.makeText(this, "Couldn't open that app", Toast.LENGTH_SHORT).show()
+      }
     }
   }
 
@@ -246,12 +315,25 @@ class MainActivity : ComponentActivity(), Actions {
   }
 
   override fun launch(app: AppEntry) {
-    val i = Apps.launchIntent(this, app)
-    if (i == null || !start(i)) Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
-    else st.noteLaunch(app.pkg)
+    val i = shortcutIntent(app) ?: Apps.launchIntent(this, app)
+    if (i != null && (start(i) || Apps.intentFor(this, app.pkg)?.let { start(it) } == true)) launched(app.pkg, app.label)
+    else Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
   }
 
   /** Recent apps: system usage stats if usage access was granted (adb appops), else what was opened from this launcher. */
+  private var feedback: Toast? = null
+  private fun launched(pkg: String, label: String) {
+    st.noteLaunch(pkg)
+    feedback?.cancel()
+    feedback = Toast.makeText(this, "Opening $label", Toast.LENGTH_SHORT).also { it.show() }
+  }
+
+  private fun shortcutIntent(app: AppEntry) = app.component?.let {
+    Intent(Intent.ACTION_MAIN).setComponent(it)
+      .addCategory(if (app.leanback) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+  }
+
   private fun loadRecents() {
     lifecycleScope.launch {
       val list = withContext(Dispatchers.IO) { Recents.query(this@MainActivity) }
@@ -260,26 +342,14 @@ class MainActivity : ComponentActivity(), Actions {
     }
   }
 
-  private var podDay = -1L
-  private fun loadPhotoOfDay() {
-    val day = System.currentTimeMillis() / 86_400_000L
-    if (day == podDay && st.photoOfDay != null) return
-    lifecycleScope.launch {
-      val img = withContext(Dispatchers.IO) {
-        val mine = MyPhotos.list(this@MainActivity).filter { PhotoMetaStore.get(this@MainActivity, it)?.flag == null }
-        val pool = mine.ifEmpty { Photos.builtins(this@MainActivity) }
-        if (pool.isEmpty()) null else pool[(day % pool.size).toInt()].let { p ->
-          if (p.file != null) MyPhotos.thumbOf(this@MainActivity, p).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
-            ?: Photos.decodeCover(this@MainActivity, p, 480, 300)
-          else Photos.decodeCover(this@MainActivity, p, 480, 300)
-        }?.asImageBitmap()
-      }
-      if (img != null) { st.photoOfDay = img; podDay = day }
-    }
-  }
+  private val dailyPhoto by lazy { DailyPhoto(this, st) }
 
   override fun appInfo(app: AppEntry) {
     start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.pkg, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
+  override fun remoteSettings() {
+    if (!start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) systemSettings()
   }
 
   override fun systemSettings() {
@@ -293,7 +363,7 @@ class MainActivity : ComponentActivity(), Actions {
   }
 
   override fun inputs(): List<MenuItem> =
-    loadInputs().map { MenuItem(it.label, Icons.Filled.PlayArrow, it.sub) { st.inputsOpen = false; it.action() } } +
+    st.inputs.map { MenuItem(it.label, Icons.Filled.PlayArrow, it.sub) { st.inputsOpen = false; it.action() } } +
       MenuItem("All inputs & Live TV", Icons.Filled.ExitToApp) { st.inputsOpen = false; openInputsPanel() }
 
   private fun loadInputs(): List<InputUi> {
@@ -329,6 +399,22 @@ class MainActivity : ComponentActivity(), Actions {
     Toast.makeText(this, "Use the Input button on your remote", Toast.LENGTH_SHORT).show()
   }
 
+  private val ingestDone: () -> Unit = {
+    runOnUiThread {
+      if (!isDestroyed) {
+        st.photoMetaTick++
+        if (!Ingest.busy) refreshMine()
+      }
+    }
+  }
+
+  override fun onDestroy() {
+    unregisterReceiver(packages)
+    updateServer.stop()
+    if (Ingest.onDone === ingestDone) Ingest.onDone = null
+    super.onDestroy()
+  }
+
   private fun loadPhotos() {
     lifecycleScope.launch {
       val (mine, builtin) = withContext(Dispatchers.IO) { MyPhotos.list(this@MainActivity) to Photos.builtins(this@MainActivity) }
@@ -357,6 +443,7 @@ class MainActivity : ComponentActivity(), Actions {
         PhotoServer.start(this@MainActivity) { batch, total ->
           // Called on a server thread after each saved photo (several may run in parallel).
           runOnUiThread {
+            if (gen != photoGen) return@runOnUiThread
             st.upload = st.upload?.let { u ->
               val same = batch != null && batch == curBatch
               if (!same) curBatch = batch
@@ -366,10 +453,10 @@ class MainActivity : ComponentActivity(), Actions {
           }
         }
       }
-      photoStarting = false
+      val ip = withContext(Dispatchers.IO) { PhotoServer.lanAddress() }
+      if (gen == photoGen) photoStarting = false
       if (gen != photoGen || st.screen != Screen.PHONE_UPLOAD) { withContext(Dispatchers.IO) { srv?.stop() }; return@launch }   // user already left
       server = srv
-      val ip = withContext(Dispatchers.IO) { PhotoServer.lanAddress() }
       st.upload = when {
         srv == null -> UploadUi(null, "", error = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
         ip == null -> { srv.stop(); server = null; UploadUi(null, "", error = "The TV isn't connected to a network.") }
@@ -406,16 +493,23 @@ class MainActivity : ComponentActivity(), Actions {
   }
 
   private fun stopPhotoServerNow() {
-    linger?.cancel(); photoGen++
+    linger?.cancel(); photoGen++; photoStarting = false
     server?.stop(); server = null; st.upload = null
   }
 
-  override fun deletePhoto(p: Photo) {
-    lifecycleScope.launch { st.myPhotos = withContext(Dispatchers.IO) { MyPhotos.delete(this@MainActivity, p); MyPhotos.list(this@MainActivity) } }
-  }
+  override fun deletePhoto(p: Photo) = removePhotos(p)
+  override fun deleteAllPhotos() = removePhotos(null)
 
-  override fun deleteAllPhotos() {
-    lifecycleScope.launch { st.myPhotos = withContext(Dispatchers.IO) { MyPhotos.list(this@MainActivity).forEach { MyPhotos.delete(this@MainActivity, it) }; MyPhotos.list(this@MainActivity) } }
+  private fun removePhotos(photo: Photo?) {
+    dailyPhoto.invalidate()
+    lifecycleScope.launch {
+      st.myPhotos = withContext(Dispatchers.IO) {
+        (photo?.let { listOf(it) } ?: MyPhotos.list(this@MainActivity)).forEach { MyPhotos.delete(this@MainActivity, it) }
+        MyPhotos.list(this@MainActivity)
+      }
+      dailyPhoto.invalidate()
+      dailyPhoto.refresh()
+    }
   }
 
   override fun loadThumb(p: Photo): ImageBitmap? = try {
@@ -430,6 +524,7 @@ class MainActivity : ComponentActivity(), Actions {
     super.onStart()
     if (st.screen == Screen.PHONE_UPLOAD) startPhotoServer()
     if (st.screen == Screen.VERSE_KEY) startKeyServer()
+    if (st.screen == Screen.UPDATE) startUpdateServer()
   }
 
   override fun onStop() {
@@ -442,7 +537,7 @@ class MainActivity : ComponentActivity(), Actions {
 
   // ------------------------------------------------------------ self-update from phone
 
-  private var updateServer: PhotoServer? = null
+  private val updateServer by lazy { UpdateServer(this, hooks) { change -> setUpdate(change) } }
   @Volatile private var updSnap = UpdateUi()
 
   private fun setUpdate(f: (UpdateUi) -> UpdateUi) {
@@ -492,17 +587,9 @@ class MainActivity : ComponentActivity(), Actions {
 
   // ------------------------------------------------------------ weather location (ZIP entered on the TV)
 
-  private var zipJob: Job? = null
-  override fun setZip(zip: String) {
-    if (zipJob?.isActive == true) return
-    st.zipStatus = "…"
-    zipJob = lifecycleScope.launch {
-      when (val r = withContext(Dispatchers.IO) { ZipLookup.lookup(zip) }) {
-        is ZipResult.Found -> { st.changePlace(r.place); st.zipStatus = null; st.screen = Screen.SETTINGS }
-        is ZipResult.Failed -> st.zipStatus = r.reason   // the old location stays as it was
-      }
-    }
-  }
+  private val weather by lazy { WeatherController(this, st) }
+  override fun setZip(zip: String) = weather.submit(zip)
+  override fun cancelZip() = weather.cancel()
 
   // ------------------------------------------------------------ verse of the day (API.Bible)
 
@@ -644,36 +731,15 @@ class MainActivity : ComponentActivity(), Actions {
     }
   }
 
-  private var updateStarting = false
-  private var updateGen = 0
-
   override fun startUpdateServer() {
-    if (updateServer != null || updateStarting) return   // screen effect + explicit calls must not open two servers
-    updateStarting = true
-    val gen = updateGen
     st.canInstall = Updater.canInstall(this)
-    lifecycleScope.launch(kotlinx.coroutines.NonCancellable) {
-      val srv = withContext(Dispatchers.IO) { PhotoServer.startUpdate(this@MainActivity, hooks) }
-      updateStarting = false
-      if (gen != updateGen || st.screen != Screen.UPDATE) { withContext(Dispatchers.IO) { srv?.stop() }; return@launch }
-      updateServer = srv
-      val ip = withContext(Dispatchers.IO) { PhotoServer.lanAddress() }
-      val keep = st.update?.takeIf { it.phase == UpdatePhase.NEEDS_PERMISSION || it.phase == UpdatePhase.READY || it.phase == UpdatePhase.ERROR }
-      setUpdate {
-        val base = keep ?: UpdateUi()
-        when {
-          srv == null -> base.copy(url = null, serverError = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
-          ip == null -> { srv.stop(); updateServer = null; base.copy(url = null, serverError = "The TV isn't connected to a network.") }
-          else -> base.copy(url = "http://$ip:${srv.listeningPort}/${srv.pin}", pin = srv.pin, serverError = null)
-        }
-      }
-    }
+    updateServer.start()
   }
 
   override fun stopUpdateServer() {
-    updateGen++
-    updateServer?.stop(); updateServer = null
+    updateServer.stop()
     if (st.screen != Screen.UPDATE) { st.update = null; updSnap = UpdateUi() }
+    else setUpdate { it.copy(url = null, pin = "", serverError = null) }
   }
 
   override fun openInstallPermission() {
@@ -716,8 +782,8 @@ class MainActivity : ComponentActivity(), Actions {
     wallJob?.cancel()
     wallJob = lifecycleScope.launch {
       val wp = st.wallpapers; if (wp.isEmpty()) return@launch
-      lastWallDay = System.currentTimeMillis() / 86_400_000L
-      val pick = if (st.wallpaperChoice in wp.indices) wp[st.wallpaperChoice] else wp[((System.currentTimeMillis() / 86_400_000L) % wp.size).toInt()]
+      lastWallDay = java.time.LocalDate.now().toEpochDay()
+      val pick = if (st.wallpaperChoice in wp.indices) wp[st.wallpaperChoice] else wp[(lastWallDay % wp.size).toInt()]
       // Decode at screen size + blur entirely off the main thread; HomeV2 crossfades when these change.
       val (full, blur) = withContext(Dispatchers.Default) {
         val f = Photos.decode(this@MainActivity, pick, 1920) ?: return@withContext null to null

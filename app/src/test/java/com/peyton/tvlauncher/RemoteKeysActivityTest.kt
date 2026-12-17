@@ -34,6 +34,100 @@ class RemoteKeysActivityTest {
   private fun press(a: MainActivity, code: Int, scan: Int = 0): Pair<Boolean, Boolean> =
     a.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, 0, scan)) to a.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, 0, 0, scan))
 
+  @Test fun deleteClearsDailyPhotoAndDestroyReleasesIngestCallback() {
+    val c = Robolectric.buildActivity(MainActivity::class.java).setup()
+    val a = c.get()
+    a.st.photoOfDay = androidx.compose.ui.graphics.ImageBitmap(16, 16)
+    a.deleteAllPhotos()
+    assertNull(a.st.photoOfDay)
+    assertNotNull(Ingest.onDone)
+    c.pause().stop().destroy()
+    assertNull(Ingest.onDone)
+  }
+
+  @Test fun cachedBrandedButtonsOpenWithoutWaitingForKeyUp() {
+    val a = activity()
+    val apps = mapOf(190 to "com.google.android.youtube.tv", 295 to "com.amazon.amazonvideo.livingroom", 607 to "com.disney.disneyplus")
+    a.st.updateApps(apps.values.map { pkg ->
+      val component = ComponentName(pkg, "$pkg.MainActivity")
+      shadowOf(ctx.packageManager).addActivityIfNotPresent(component)
+      Apps.entry(pkg, pkg, component, null, null, false, true)
+    })
+    for ((code, pkg) in apps) {
+      assertTrue(a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+      assertEquals(pkg, shadowOf(a).nextStartedActivity?.component?.packageName)
+    }
+  }
+
+  @Test fun gesturesRunOnceAndLeaveVolumeAlone() {
+    val state = LauncherState(Prefs(ctx))
+    val id = RemoteKeys.ButtonId("k265")
+    state.bindGesture(id, "Double press", RemoteKeys.INPUTS)
+    state.bindGesture(id, "Hold", RemoteKeys.SETTINGS)
+    val restored = LauncherState(Prefs(ctx))
+    val opened = mutableListOf<String>()
+    val gestures = ShortcutGestures { opened.add(it) }
+    val loop = shadowOf(android.os.Looper.getMainLooper())
+    fun down() = gestures.handle(KeyEvent(KeyEvent.ACTION_DOWN, 265), restored)
+    fun up() = gestures.handle(KeyEvent(KeyEvent.ACTION_UP, 265), restored)
+    assertTrue(down()); assertTrue(up())
+    assertTrue(down()); assertTrue(up())
+    loop.idleFor(java.time.Duration.ofMillis(600))
+    assertEquals(listOf(RemoteKeys.INPUTS), opened)
+    assertTrue(down())
+    loop.idleFor(java.time.Duration.ofMillis(600))
+    assertTrue(up())
+    assertEquals(listOf(RemoteKeys.INPUTS, RemoteKeys.SETTINGS), opened)
+    assertFalse(gestures.handle(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP), restored))
+    down()
+    gestures.cancel()
+    loop.idleFor(java.time.Duration.ofMillis(600))
+    assertEquals(2, opened.size)
+  }
+
+  @Test fun trimKeepsDockAndReloadRestoresTheAppGrid() {
+    val state = LauncherState(Prefs(ctx))
+    val app = Apps.entry(netflix.packageName, "Netflix", netflix, null, null, false, true)
+    state.updateApps(listOf(app))
+    state.replaceFavorites(listOf(app.pkg))
+    state.releaseArtwork()
+    assertFalse(state.appsLoaded)
+    assertTrue(state.apps.isEmpty())
+    assertEquals(listOf(app), state.favoriteApps)
+    state.updateApps(listOf(app))
+    assertEquals(listOf(app), state.visibleApps)
+  }
+
+  @Test fun inputsShortcutClosesOtherOverlays() {
+    val a = activity()
+    a.st.bindKey(RemoteKeys.ButtonId("k265"), RemoteKeys.INPUTS)
+    a.st.allApps = true
+    assertEquals(true to true, press(a, 265))
+    assertFalse(a.st.allApps)
+    assertTrue(a.st.inputsOpen)
+  }
+
+  @Test fun optionalFilterOnlyConsumesHandledStreamingButtonsOutsideHome() {
+    val controller = Robolectric.buildService(RemoteShortcutService::class.java).create()
+    val service = controller.get()
+    fun down(code: Int) = service.routeButton(KeyEvent(KeyEvent.ACTION_DOWN, code))
+    try {
+      RemoteShortcutService.launcherActive = true
+      assertFalse(down(265))
+      RemoteShortcutService.launcherActive = false
+      for (code in listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_A))
+        assertFalse(down(code))
+      assertTrue(down(265))
+      assertEquals(netflix, shadowOf(ctx).nextStartedActivity?.component)
+      assertTrue(service.routeButton(KeyEvent(KeyEvent.ACTION_UP, 265)))
+      LauncherState(Prefs(ctx)).changeAppKeysOn(false)
+      assertFalse(down(265))
+    } finally {
+      RemoteShortcutService.launcherActive = false
+      controller.destroy()
+    }
+  }
+
   @Test fun netflixButtonOpensNetflix() {
     val a = activity()
     assertEquals(true to true, press(a, KeyEvent.KEYCODE_STEM_1, 470))
@@ -88,8 +182,10 @@ class RemoteKeysActivityTest {
     val a = c.get(); val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     val t0 = a.st.homeTick
     c.pause(); a.st.allApps = true
+    a.st.dockEdit = DockEditor(emptyList())
     c.newIntent(home)
     assertEquals("from an app: no jump to the first tile", t0, a.st.homeTick); assertFalse(a.st.allApps)
+    assertNull(a.st.dockEdit)
     c.resume(); c.newIntent(home)
     assertEquals("already home: back to the top", t0 + 1, a.st.homeTick)
   }
