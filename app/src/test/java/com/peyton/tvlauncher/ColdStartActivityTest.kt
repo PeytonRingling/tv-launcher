@@ -31,4 +31,40 @@ class ColdStartActivityTest {
     act.st.favoriteApps.forEach { assertNotNull(it.tile) }
     assertNotNull(act.st.backdrop); assertNotNull(act.st.wallpaper)
   }
+
+  @Test fun onlyCompleteCurrentArtworkIsReused() {
+    val ctx = RuntimeEnvironment.getApplication()
+    val pkg = "fixture.app"
+    val component = android.content.ComponentName(pkg, "fixture.app.Main")
+    val image = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).asImageBitmap()
+    DockCache.save(ctx, listOf(AppEntry(pkg, "Fixture", component, image, null, Color.Blue, true, image, "current")))
+    val cached = DockCache.load(ctx).single()
+    assertEquals(listOf(pkg to "current"), DockCache.keys(listOf(cached)))
+    org.junit.Assert.assertNull(DockCache.keys(listOf(cached.copy(artworkKey = null))))
+    org.junit.Assert.assertNull(DockCache.keys(listOf(cached.copy(tile = null))))
+    org.junit.Assert.assertSame(cached, Apps.reuse(cached, pkg, component, "current"))
+    org.junit.Assert.assertNull(Apps.reuse(cached, pkg, component, "updated"))
+    org.junit.Assert.assertNull(Apps.reuse(cached, pkg, component, null))
+    org.junit.Assert.assertNull(Apps.reuse(cached.copy(tile = null), pkg, component, "current"))
+    java.io.File(ctx.filesDir, "dock_v1/$pkg.b.png").delete()
+    org.junit.Assert.assertNull(Apps.reuse(DockCache.load(ctx).single(), pkg, component, "current"))
+  }
+
+  @Test fun backdropIsTaggedOnlyAfterSaving() {
+    val ctx = RuntimeEnvironment.getApplication()
+    val bitmap = Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888)
+    DockCache.storeBackdrop(ctx, bitmap, "day-one")
+    assertEquals("day-one", Prefs(ctx).sp.getString("backdropKey", null))
+    assertNotNull(DockCache.loadBackdrop(ctx))
+    java.io.File(ctx.filesDir, "backdrop_v1.png.tmp").mkdirs()
+    DockCache.storeBackdrop(ctx, bitmap, "day-two")
+    org.junit.Assert.assertNull(Prefs(ctx).sp.getString("backdropKey", null))
+  }
+
+  @Test fun cancelledRefreshStopsBeforeQueryingMorePackages() {
+    val ctx = RuntimeEnvironment.getApplication()
+    org.junit.Assert.assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+      Apps.load(ctx) { throw kotlinx.coroutines.CancellationException() }
+    }
+  }
 }
