@@ -32,11 +32,19 @@ object DockCache {
         val o = arr.getJSONObject(i); val pkg = o.getString("pkg")
         fun img(suffix: String): ImageBitmap? = File(d, safe(pkg) + suffix).takeIf { it.exists() }
           ?.let { BitmapFactory.decodeFile(it.path) }?.also { it.prepareToDraw() }?.asImageBitmap()
+        val banner = img(".b.png")
         AppEntry(pkg, o.getString("label"), o.optString("cls").takeIf { it.isNotEmpty() }?.let { ComponentName(pkg, it) },
-          banner = img(".b.png"), icon = null, tint = Color(o.getInt("tint")), leanback = o.getBoolean("lb"), tile = img(".t.png"))
+          banner = banner, icon = null, tint = Color(o.getInt("tint")), leanback = o.getBoolean("lb"), tile = img(".t.png"),
+          artworkKey = o.optString("art").takeIf { it.isNotEmpty() && (!o.optBoolean("banner") || banner != null) })
       }
     }
   } catch (_: Throwable) { emptyList() }
+
+  /** Order matters. Legacy or incomplete entries need a fresh snapshot. */
+  internal fun keys(entries: List<AppEntry>): List<Pair<String, String>>? = entries.map {
+    if (it.tile == null) return null
+    it.pkg to (it.artworkKey ?: return null)
+  }
 
   /** Call off the main thread. Writes into a temp dir, then swaps it in, so a crash mid-write never leaves a half snapshot. */
   @Synchronized fun save(ctx: Context, apps: List<AppEntry>) {
@@ -48,6 +56,7 @@ object DockCache {
           File(tmp, safe(a.pkg) + suffix).outputStream().use { b.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) } }
         png(a.tile, ".t.png"); png(a.banner, ".b.png")
         arr.put(JSONObject().put("pkg", a.pkg).put("label", a.label).put("cls", a.component?.className ?: "")
+          .put("art", a.artworkKey.orEmpty()).put("banner", a.banner != null)
           .put("tint", a.tint.toArgb()).put("lb", a.leanback))
       }
       File(tmp, "index.json").writeText(arr.toString())
@@ -63,11 +72,15 @@ object DockCache {
   fun loadBackdrop(ctx: Context): ImageBitmap? = try {
     backdropFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }?.also { it.prepareToDraw() }?.asImageBitmap()
   } catch (_: Throwable) { null }
-  fun saveBackdrop(ctx: Context, b: Bitmap) {
-    try {
-      val f = backdropFile(ctx); val tmp = File(f.path + ".tmp")
-      tmp.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-      tmp.renameTo(f)
-    } catch (_: Throwable) {}
+  // Never leave an old key pointing at a new image after a failed write or process death.
+  @Synchronized fun storeBackdrop(ctx: Context, b: Bitmap, key: String?) {
+    val sp = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    if (!sp.edit().remove("backdropKey").commit()) return
+    if (saveBackdrop(ctx, b)) sp.edit().putString("backdropKey", key).apply()
   }
+
+  fun saveBackdrop(ctx: Context, b: Bitmap): Boolean = try {
+    val f = backdropFile(ctx); val tmp = File(f.path + ".tmp")
+    tmp.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } && tmp.renameTo(f)
+  } catch (_: Throwable) { false }
 }

@@ -1,10 +1,13 @@
 # TV Launcher — a clean home screen for Google TV (built for a Hisense Google TV)
 
-A replacement **Home screen** app. It is *not* a new operating system: Google TV, the Play Store, your apps,
-updates and Chromecast keep working underneath. Uninstall it (or run `scripts/restore-stock-launcher.sh`) and the TV
-is exactly as before. Everything is driven by the remote's D-pad.
+A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
-## 4.6 (build 18, unreleased)
+## 4.6.1 (build 19)
+
+- Home draws the saved dock before starting background refreshes. Unchanged dock artwork and wallpaper blur can be reused across launches.
+- To check startup and app refresh times after a reboot, see **Settings → System → Diagnostics**. The first-draw timer starts when Android creates the activity and excludes the earlier part of TV boot.
+
+## 4.6 (build 18)
 
 - **Settings → Remote → Remote key test** lets you assign a press, double press or hold to an app, Android settings, All apps or the HDMI input menu. Single presses are immediate by default.
 - Optional **Streaming buttons in other apps** opens Android Accessibility settings. Read [remote setup](docs/REMOTE_KEYS.md) before enabling the filter.
@@ -27,59 +30,67 @@ is exactly as before. Everything is driven by the remote's D-pad.
 - Top-right shortcuts: **Inputs** (lists HDMI sources and switches to them; falls back to the TV's input/Live TV screen),
   **Ambient**, **Settings** (idle timer, clock 12/24 h, °F/°C, weather on/off, hidden apps, Android TV settings).
 - **Ambient screen**: after 5 min idle on the home screen (change in Settings, or start it on demand) a slow Ken Burns
-  slideshow with clock and weather. Any button returns (volume still works). Photos come from
-  `Pictures/Ambient` or `Download/Ambient` on the TV; 5 built-in landscapes are used when that folder is empty.
+  slideshow with clock and weather. Any button returns (volume still works). Choose uploaded photos, built-in landscapes or both.
 - **Optional system screensaver**: the same ambient screen can replace Google's screensaver (`scripts/ambient-screensaver.sh on`).
 
-## 1. Install the APK on the TV
-First, on the TV: **Settings → System → About → Android TV OS build** — press OK on it ~7 times until it says
-you're a developer. Then **Settings → System → Developer options → USB debugging: On** (needed for adb, harmless otherwise).
+## 1. Install TV Launcher on Hisense Google TV
 
-Pick one:
-- **Downloader app (easiest, no computer)**: install *Downloader* by AFTVnews from the Play Store. Allow it to install
-  apps: **Settings → Apps → Security & restrictions → Unknown sources → Downloader: On**. In Downloader enter a direct
-  download link to the APK (e.g. a file you host yourself, shared as "Anyone with the link") → Install.
-- **Send Files to TV** (Play Store, on both phone and TV): send `TV Launcher v1.apk` from the phone, then open it on the TV
-  with a file manager (e.g. *File Commander* or *X-plore*) and install. The same Unknown-sources switch applies to that app.
-- **adb over Wi-Fi** from a computer (Android platform-tools):
-  ```
-  adb connect 192.168.x.x:5555        # TV IP: Settings → Network & Internet → your Wi-Fi
-  adb install -r "TV Launcher v1.apk"
-  ```
-  Accept the "Allow USB debugging?" prompt on the TV the first time. (On newer firmware that shows *Wireless debugging*
-  instead, use its "Pair device with pairing code" screen: `adb pair IP:PORT CODE`, then `adb connect IP:PORT`.)
+1. On the TV open **Settings → System → About → Android TV OS build**. Press OK about seven times until developer mode is enabled. Open **Settings → System → Developer options** and turn on **USB debugging** for ADB.
+2. Get the APK from [the latest GitHub release](https://github.com/PeytonRingling/tv-launcher/releases/latest). Sideload it with **Downloader** or **Send Files to TV** and a file manager. Allow the installer under **Settings → Apps → Security & restrictions → Unknown sources** if prompted. You can also install with ADB below.
+3. On a computer with [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) on the same trusted network, replace `<tv-ip>` with the TV address from **Settings → Network & Internet**. Accept the TV's debugging prompt for your computer.
 
-Open it once from **Apps** to try it. Nothing changes until you make it the default (step 2).
+```bash
+adb connect "<tv-ip>:5555"
+adb devices
+# Only if you have not installed it yet. Substitute the downloaded APK filename.
+adb install -r "tv-launcher-v<version>-vc<code>.apk"
+```
+
+If your TV requires **Wireless debugging**, use **Pair device with pairing code**, run `adb pair <tv-ip>:<pairing-port>` and enter the code. Then use `adb connect <tv-ip>:<connection-port>` with the separate port on the Wireless debugging screen.
+
+Open TV Launcher once from **Apps**. Check that the D-pad works and that you can reach Android TV settings from the gear. For future updates, use **Settings → System → Update launcher** in TV Launcher. It checks GitHub directly. The same screen has a QR code for uploading the APK from a phone on the same network.
 
 ## 2. Make it the default Home screen (Hisense Google TV)
-Google TV does not offer a "default home app" picker, and Hisense sets are known to **snap back to the Google TV home
-after the TV is powered off** even when another launcher is chosen. The reliable fix is adb:
 
-```
-cd scripts
-TV=192.168.x.x ./set-default-launcher.sh                  # 1) try the soft way first (set-home-activity only)
-TV=192.168.x.x ./set-default-launcher.sh --disable-stock  # 2) if Home still opens Google TV (typical on Hisense)
-```
-`--disable-stock` runs, in this order:
-```
+Start with both Google packages enabled. Run these commands from the computer connected to the TV over ADB.
+
+```bash
 adb shell cmd package set-home-activity com.peyton.tvlauncher/.MainActivity
-adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx      # Google TV home screen
-adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith   # otherwise grabs HOME back
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
-**Risks of disabling the Google TV home (launcherx)**, all fixed by the restore script:
-- Google TV's own home features go away: the profile/"For you" rows, the top-right quick-settings/notification panel
-  (use the gear in TV Launcher → *Android TV settings* instead), and the **Google Home smart-home panel**.
-- Google TV system updates may re-enable it; just run the script again.
-- If anything goes wrong you can't get stuck: TV Launcher is the Home app, Settings is reachable from it, and adb works.
-  Worst case a factory reset re-enables everything.
-- **Remote app buttons:** on most Google TV sets the Netflix / YouTube / Prime / Disney+ buttons are handed to the
-  Google TV home (launcherx), so with it disabled those buttons do nothing (on many Hisense remotes Netflix keeps
-  working through a separate MediaTek service). TV Launcher can only answer buttons that reach it; see
-  [docs/REMOTE_KEYS.md](docs/REMOTE_KEYS.md) for the key test screen and the adb checks. Avoid "accessibility service"
-  style launcher overrides: on Hisense they cause a known double-jump D-pad bug and break held-volume repeat.
-  *Launcher Manager 1.0.4 (com.wolf.google.lm)* is the no-adb alternative people use on Hisense.
 
-**Undo:** `TV=192.168.x.x ./scripts/restore-stock-launcher.sh` (re-enables both packages and sets Google TV home back).
+Confirm the result starts with `com.peyton.tvlauncher/`. Press Home and choose **TV Launcher → Always** if prompted. Reboot and test Home again. If TV Launcher stays selected, stop here.
+
+### If Hisense switches back to Google TV after reboot
+
+On the Hisense setup used for this project, disabling Google TV Home (`launcherx`) kept TV Launcher selected. Keep the ADB connection available for recovery. **Repeat the two commands above and verify TV Launcher is Home before disabling anything.** These commands assume the primary TV user (user 0).
+
+```bash
+adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
+```
+
+Reboot and test Home. Only if Google takes Home back again, reconnect ADB, reselect and verify TV Launcher, then try disabling the setup component too.
+
+```bash
+adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
+```
+
+**Script alternative.** From the repository root run `TV="<tv-ip>" scripts/set-default-launcher.sh` to select Home. The `--disable-stock` option selects TV Launcher, verifies Home and disables **both** Google packages in one pass. For wireless debugging supply `TV="<tv-ip>:<connection-port>"`.
+
+Disabling Google TV Home removes its recommendations, quick settings and smart-home panel. Some Hisense remotes still launch Netflix but lose other branded buttons. See [remote diagnostics](docs/REMOTE_KEYS.md) or try `TV="<tv-ip>" scripts/set-default-launcher.sh --restore-buttons` to re-enable Google TV Home and reselect TV Launcher. Firmware updates can reset the Home selection.
+
+### Restore Google TV Home
+
+**Restore and test the stock Home screen before uninstalling TV Launcher.** Run `TV="<tv-ip>" scripts/restore-stock-launcher.sh` or use these commands, skipping the setup component if you left it alone.
+
+```bash
+adb shell pm enable --user 0 com.google.android.apps.tv.launcherx
+adb shell pm enable --user 0 com.google.android.tungsten.setupwraith
+adb shell cmd package set-home-activity com.google.android.apps.tv.launcherx/.home.HomeActivity
+adb shell input keyevent KEYCODE_HOME
+```
+
+Once Home works after reboot, disconnect ADB and turn off debugging if you no longer need it. In-app updates work with debugging off.
 
 ## 3. Debloat (optional, reversible)
 `scripts/debloat.sh` only **disables** packages for the main user (`pm disable-user --user 0`), logs every change to
@@ -119,12 +130,10 @@ TV=192.168.x.x ./restore.sh                      # undo everything from the log 
 year (e.g. U6/U7/U8 K/N/Q series use `com.vt.*` names), which is why `inventory.sh` exists.
 
 ## 4. Your photos on the ambient screen
-Settings → *Use my photos* → allow access. Then put pictures in `Pictures/Ambient` on the TV:
-```
-adb shell mkdir -p /sdcard/Pictures/Ambient
-adb push ~/Pictures/family/*.jpg /sdcard/Pictures/Ambient/
-```
-or with Send Files to TV / a file manager into `Download/Ambient`. Settings → *Rescan*.
+
+Open **Settings → Ambient screen → Add photos from phone**. Connect your phone to the same network, scan the QR code, enter the code shown on the TV and choose photos. Keep the upload screen open until the transfer finishes.
+
+Under **Ambient photos**, choose **My photos**, **Built-in** or **Both**. Use **Manage my photos** to remove uploads. TV Launcher keeps photos in its private storage and does not scan shared folders on the TV.
 
 ## 5. Verse of the day (NIV via API.Bible, optional)
 The **Verse of the day** home card (Settings › Home cards, or Settings › Verse of the day › Show on home) shows one short verse a

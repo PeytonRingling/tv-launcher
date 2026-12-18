@@ -31,6 +31,8 @@ data class AppEntry(
   val leanback: Boolean,
   /** Uniform, fully-filled square tile (adaptive layers / trimmed legacy icon / banner), drawn in the squircle mask. */
   val tile: ImageBitmap? = null,
+  /** Present only when PackageManager supplied an update timestamp. */
+  val artworkKey: String? = null,
 )
 
 object Apps {
@@ -38,12 +40,18 @@ object Apps {
   /** Entries from the previous load, reused while the package is unchanged (same activity, label, install/update time). */
   private val memo = HashMap<String, Memo>()
 
+  internal fun reuse(entry: AppEntry?, pkg: String, component: ComponentName, key: String?): AppEntry? =
+    entry?.takeIf { key != null && it.pkg == pkg && it.component == component && it.artworkKey == key && it.tile != null }
+
   /**
    * Lists leanback (TV) apps first, then regular phone-style launcher apps that have no TV entry.
    * Unchanged packages return the very same [AppEntry] (same bitmaps), so a reload on every return home costs a
    * PackageManager query, not a re-decode of every icon, and an unchanged list compares equal (no recomposition).
    */
-  @Synchronized fun load(ctx: Context, priority: Set<String> = emptySet()): List<AppEntry> {
+  @Synchronized fun load(ctx: Context, priority: Set<String> = emptySet(), snapshot: List<AppEntry> = emptyList(),
+                         checkActive: () -> Unit = {}): List<AppEntry> {
+    checkActive()
+    val cached = snapshot.associateBy { it.pkg }
     val pm = ctx.packageManager
     val out = LinkedHashMap<String, AppEntry>()
     // Decode at the exact on-screen pixel sizes: grid banner 146dp wide, focused dock icon ≈ 56dp × 1.22.
@@ -55,19 +63,28 @@ object Apps {
     } catch (_: Exception) { emptyList() }
     for ((cat, lb) in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER to true, Intent.CATEGORY_LAUNCHER to false)) {
       for (ri in query(cat).sortedByDescending { it.activityInfo?.packageName in priority }) {
+        checkActive()
         val ai = ri.activityInfo ?: continue
         val pkg = ai.packageName
         if (pkg == ctx.packageName || out.containsKey(pkg)) continue
         val label = try { ri.loadLabel(pm).toString() } catch (_: Exception) { pkg }
         val updated = try { pm.getPackageInfo(pkg, 0).lastUpdateTime } catch (_: Exception) { 0L }
-        val sig = "${ai.name}|$lb|$label|$updated|$bw|$tilePx"
+        val sig = "${ai.name}|$lb|$label|$updated|$bw|$tilePx|${ctx.resources.configuration.uiMode}"
         val known = memo[pkg]
         if (known != null && known.sig == sig) { out[pkg] = known.entry; continue }
+        val component = ComponentName(pkg, ai.name)
+        val key = sig.takeIf { updated > 0 }
+        val restored = reuse(cached[pkg], pkg, component, key)
+        if (restored != null) {
+          memo[pkg] = Memo(sig, restored)
+          out[pkg] = restored
+          continue
+        }
         val bannerBmp = try { (ai.loadBanner(pm) ?: ai.applicationInfo.loadBanner(pm))?.toBitmap(bw, bw * 9 / 16) } catch (_: Exception) { null }
         val d = try { ri.loadIcon(pm) } catch (_: Exception) { null }
         val adaptive = d is AdaptiveIconDrawable
         val iconBmp = try { if (d is AdaptiveIconDrawable) adaptiveFull(d, tilePx) else d?.toBitmap(tilePx, tilePx) } catch (_: Exception) { null }
-        out[pkg] = entry(pkg, label, ComponentName(pkg, ai.name), bannerBmp, iconBmp, adaptive, lb).copy(icon = null).also { memo[pkg] = Memo(sig, it) }
+        out[pkg] = entry(pkg, label, component, bannerBmp, iconBmp, adaptive, lb).copy(icon = null, artworkKey = key).also { memo[pkg] = Memo(sig, it) }
       }
     }
     memo.keys.retainAll(out.keys)

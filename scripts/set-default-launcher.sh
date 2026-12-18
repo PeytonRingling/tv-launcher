@@ -12,7 +12,7 @@ case "${1:-}" in
   *) echo "Usage: $0 [--restore-buttons|--disable-stock]" >&2; exit 2 ;;
 esac
 ME=com.peyton.tvlauncher/.MainActivity
-installed com.peyton.tvlauncher || { echo "Install TV Launcher first:  adb install -r \"TV Launcher v1.apk\""; exit 1; }
+installed com.peyton.tvlauncher || { echo "Install the TV Launcher APK first."; exit 1; }
 echo "Current home: $(sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1)" | tee -a launcher-backup.txt
 if [ "$1" = "--restore-buttons" ]; then
   stock=com.google.android.apps.tv.launcherx
@@ -23,12 +23,15 @@ if [ "$1" = "--restore-buttons" ]; then
   }
 fi
 sh_ cmd package set-home-activity "$ME"
-if [ "$1" = "--restore-buttons" ]; then
+if [ "$1" = "--restore-buttons" ] || [ "$1" = "--disable-stock" ]; then
   home=$(sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1)
   case "$home" in
-    com.peyton.tvlauncher/*) echo "TV Launcher is Home. Test the branded buttons on the remote." ;;
-    *) echo "Google TV Home enabled, but Home resolves to $home. Choose TV Launcher in Android settings."; exit 1 ;;
+    com.peyton.tvlauncher/*) ;;
+    *) echo "Could not verify TV Launcher as Home. No Google packages were disabled." >&2; exit 1 ;;
   esac
+fi
+if [ "$1" = "--restore-buttons" ]; then
+  echo "TV Launcher is Home. Test the branded buttons on the remote."
   exit 0
 fi
 if [ "$1" = "--disable-stock" ]; then

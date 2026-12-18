@@ -28,10 +28,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -47,8 +50,11 @@ class MainActivity : ComponentActivity(), Actions {
   private val keys = KeyPolicy()
   private var ambientJob: Job? = null
   private var loadJob: Job? = null
+  private val firstFrame = CompletableDeferred<Unit>()
+  private var backdropKey: String? = null
 
 
+  @OptIn(kotlinx.coroutines.FlowPreview::class)
   override fun onCreate(savedInstanceState: Bundle?) {
     val createdAt = SystemClock.uptimeMillis()
     super.onCreate(savedInstanceState)
@@ -63,9 +69,16 @@ class MainActivity : ComponentActivity(), Actions {
     // Cold start: last dock + frosted backdrop from app storage, before the first frame (a few small PNGs), so the dock
     // and glass are complete immediately; the live app load below swaps in identical entries without any reflow.
     st.dockSnapshot = DockCache.load(this)
-    DockCache.loadBackdrop(this)?.let { st.backdrop = it; st.wallpaper = it }   // sharp wallpaper crossfades in over it
+    DockCache.loadBackdrop(this)?.let {
+      backdropKey = getSharedPreferences("launcher", MODE_PRIVATE).getString("backdropKey", null)
+      st.backdrop = it; st.wallpaper = it
+    }   // sharp wallpaper crossfades in over it
     setContent { LauncherRoot(st, this) }
-    window.decorView.doOnPreDraw { st.drawMs = SystemClock.uptimeMillis() - createdAt }
+    window.decorView.doOnPreDraw {
+      st.drawMs = SystemClock.uptimeMillis() - createdAt
+      // Resume deferred work after traversal, outside the first draw.
+      it.post { firstFrame.complete(Unit) }
+    }
     val filter = android.content.IntentFilter().apply {
       addAction(Intent.ACTION_PACKAGE_ADDED)
       addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -76,9 +89,17 @@ class MainActivity : ComponentActivity(), Actions {
     androidx.core.content.ContextCompat.registerReceiver(this, packages, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     // Keep the snapshot in step with the live dock (after loads, edits, installs/uninstalls), off the main thread.
     lifecycleScope.launch {
+      // Retain metadata only, so a memory trim can release the original bitmaps.
+      var saved = DockCache.keys(st.dockSnapshot)
       androidx.compose.runtime.snapshotFlow { if (st.appsLoaded) st.favoriteApps else null }
-        .filterNotNull().distinctUntilChanged()
-        .collectLatest { favs -> delay(1500); withContext(Dispatchers.IO) { DockCache.save(this@MainActivity, favs) } }
+        .filterNotNull().distinctUntilChanged().debounce(1500L)
+        .collect { favs ->
+          val current = DockCache.keys(favs)
+          if (current == null || current != saved) {
+            withContext(Dispatchers.IO) { DockCache.save(this@MainActivity, favs) }
+            saved = current
+          }
+        }
     }
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -98,20 +119,24 @@ class MainActivity : ComponentActivity(), Actions {
       }
     })
 
-    // Version label + "updated" notice after a self-update.
-    try {
-      val pi = packageManager.getPackageInfo(packageName, 0); val code = Updater.versionCodeOf(pi)
-      st.versionLabel = "${pi.versionName} (build $code)"
-      val prefs = Prefs(this); val last = prefs.lastVersionCode
-      if (last in 1 until code) Toast.makeText(this, "TV Launcher updated to ${pi.versionName}", Toast.LENGTH_LONG).show()
+    // BuildConfig has the installed version without a PackageManager round trip during boot.
+    val code = BuildConfig.VERSION_CODE.toLong()
+    st.versionLabel = "${BuildConfig.VERSION_NAME} (build $code)"
+    val prefs = Prefs(this)
+    val last = prefs.lastVersionCode
+    if (last != code) {
       prefs.lastVersionCode = code
-    } catch (_: Exception) {}
+      if (last in 1 until code) lifecycleScope.launch {
+        firstFrame.await()
+        Toast.makeText(this@MainActivity, "TV Launcher updated to ${BuildConfig.VERSION_NAME}", Toast.LENGTH_LONG).show()
+      }
+    }
     Updater.pendingFile(this).delete()
 
     // Background photo worker finished one photo → refresh thumbnails / ambient plan.
     Ingest.onDone = ingestDone
     loadPhotos()
-    weather.start()
+    lifecycleScope.launch { firstFrame.await(); weather.start() }
     // Private builds only: move a compiled-in API.Bible key into private storage once (retries on network errors).
     if (BuildConfig.API_BIBLE_SEED.isNotEmpty()) lifecycleScope.launch {
       while (!st.verseKey) {
@@ -124,6 +149,7 @@ class MainActivity : ComponentActivity(), Actions {
     // Verse of the day: show the cached day at once; sync today + 14 days every 6 h (15 min while today is missing).
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
+        firstFrame.await()
         st.verseSession++; fumsSession = java.util.UUID.randomUUID().toString(); fumsSent.clear()
         var lastPass = 0L; var lastDay: java.time.LocalDate? = null
         while (true) {
@@ -138,6 +164,8 @@ class MainActivity : ComponentActivity(), Actions {
       }
     }
     lifecycleScope.launch {
+      firstFrame.await()
+      delay(1200) // leave the first wallpaper decode and remote input some headroom
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (true) {
           dailyPhoto.refresh()
@@ -170,14 +198,17 @@ class MainActivity : ComponentActivity(), Actions {
     super.onResume()
     lastInput = SystemClock.uptimeMillis()
     RemoteShortcutService.launcherActive = true
-    if (!st.appsLoaded || dirtyApps || SystemClock.uptimeMillis() - lastScan > 300_000L) reloadApps()
+    if (loadJob?.isActive != true && (!st.appsLoaded || dirtyApps || SystemClock.uptimeMillis() - lastScan > 300_000L)) reloadApps()
     if (trimmed) {
       trimmed = false
       wallpaperChanged()
       dailyPhoto.refresh()
     }
     inputJob?.cancel()
-    inputJob = lifecycleScope.launch { st.inputs = withContext(Dispatchers.IO) { loadInputs() } }
+    inputJob = lifecycleScope.launch {
+      firstFrame.await()
+      st.inputs = withContext(Dispatchers.IO) { loadInputs() }
+    }
     loadRecents()
     st.canInstall = Updater.canInstall(this)
     if (st.update?.phase == UpdatePhase.NEEDS_PERMISSION && st.canInstall) installPending()
@@ -203,7 +234,7 @@ class MainActivity : ComponentActivity(), Actions {
   private val packages = object : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: android.content.Context, intent: Intent) {
       dirtyApps = true
-      if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reloadApps(250)
+      if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reloadApps(250) else loadJob?.cancel()
     }
   }
 
@@ -231,9 +262,11 @@ class MainActivity : ComponentActivity(), Actions {
     loadJob?.cancel()
     loadJob = lifecycleScope.launch {
       delay(debounce)
+      val snapshot = st.dockSnapshot
+      if (snapshot.isNotEmpty()) firstFrame.await()
       val started = SystemClock.uptimeMillis()
       val priority = (st.favorites + st.recents).toSet()
-      val list = withContext(Dispatchers.IO) { Apps.load(this@MainActivity, priority) }
+      val list = withContext(Dispatchers.IO) { Apps.load(this@MainActivity, priority, snapshot) { ensureActive() } }
       lastScan = SystemClock.uptimeMillis()
       st.refreshMs = lastScan - started
       dirtyApps = false
@@ -336,6 +369,7 @@ class MainActivity : ComponentActivity(), Actions {
 
   private fun loadRecents() {
     lifecycleScope.launch {
+      firstFrame.await()
       val list = withContext(Dispatchers.IO) { Recents.query(this@MainActivity) }
       st.usageAccess = list != null
       if (list != null && list.isNotEmpty()) st.recents = (list + st.recents).distinct().take(8)
@@ -417,11 +451,13 @@ class MainActivity : ComponentActivity(), Actions {
 
   private fun loadPhotos() {
     lifecycleScope.launch {
+      firstFrame.await()
       val (mine, builtin) = withContext(Dispatchers.IO) { MyPhotos.list(this@MainActivity) to Photos.builtins(this@MainActivity) }
       st.myPhotos = mine
       st.photos = builtin
       st.wallpapers = builtin
       wallpaperChanged()   // first: the wallpaper must not wait for the photo backfill scan
+      delay(4000) // metadata and face detection are not needed to navigate Home
       withContext(Dispatchers.IO) { Ingest.backfill(this@MainActivity, mine + builtin) }
     }
   }
@@ -785,16 +821,16 @@ class MainActivity : ComponentActivity(), Actions {
       lastWallDay = java.time.LocalDate.now().toEpochDay()
       val pick = if (st.wallpaperChoice in wp.indices) wp[st.wallpaperChoice] else wp[(lastWallDay % wp.size).toInt()]
       // Decode at screen size + blur entirely off the main thread; HomeV2 crossfades when these change.
-      val (full, blur) = withContext(Dispatchers.Default) {
-        val f = Photos.decode(this@MainActivity, pick, 1920) ?: return@withContext null to null
-        val b = Photos.frosted(f).also { it.prepareToDraw() }
-        val key = pick.asset ?: pick.file
-        val sp = getSharedPreferences("launcher", MODE_PRIVATE)
-        if (sp.getString("backdropKey", null) != key) { DockCache.saveBackdrop(this@MainActivity, b); sp.edit().putString("backdropKey", key).apply() }
-        f to b
-      }
-      if (full == null || blur == null) return@launch
-      st.backdrop = blur.asImageBitmap(); st.wallpaper = full.asImageBitmap()
+      val key = pick.asset?.let { "${BuildConfig.VERSION_CODE}:$it" }
+      val cached = st.backdrop?.takeIf { key != null && key == backdropKey }
+      val full = withContext(Dispatchers.Default) { Photos.decode(this@MainActivity, pick, 1920) } ?: return@launch
+      if (cached == null) {
+        val blur = withContext(Dispatchers.Default) { Photos.frosted(full).also { it.prepareToDraw() } }
+        st.backdrop = blur.asImageBitmap()
+        backdropKey = key
+        st.wallpaper = full.asImageBitmap()
+        withContext(Dispatchers.IO) { DockCache.storeBackdrop(this@MainActivity, blur, key) }
+      } else st.wallpaper = full.asImageBitmap()
     }
   }
 
