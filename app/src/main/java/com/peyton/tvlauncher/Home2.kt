@@ -148,7 +148,12 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
   Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
     val n = e.nativeKeyEvent
     if (layout == HomeLayout.MINIMAL && !overlay) {
-      if (n.keyCode == swallow[0]) { if (n.action == NKey.ACTION_UP) swallow[0] = -1; return@onPreviewKeyEvent true }
+      if (n.keyCode == swallow[0]) {
+        // Android can deliver UP to another window. Never discard the next independent press.
+        if (n.action == NKey.ACTION_UP) { swallow[0] = -1; return@onPreviewKeyEvent true }
+        if (n.repeatCount > 0) return@onPreviewKeyEvent true
+        swallow[0] = -1
+      }
       poke++
       // Any key reveals the dock, but only a navigation key is used up doing it (volume, app buttons... pass through).
       if (!dockWanted && n.action == NKey.ACTION_DOWN) {
@@ -642,10 +647,12 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
   val focusedIndex = remember { IntArray(1) }
   val apps = st.visibleApps
   val grid = rememberLazyGridState()
-  LaunchedEffect(shown) {
+  // A cold start or memory trim can leave the grid empty well past the opening animation.
+  LaunchedEffect(shown, apps.isNotEmpty()) {
     if (shown) {
       lastKey[0] = null
-      val first = apps.firstOrNull()?.let { req("all:${it.pkg}") }
+      val first = apps.firstOrNull()?.let { req("all:${it.pkg}") } ?: return@LaunchedEffect
+      grid.scrollToItem(0)
       delay(16); tryFocus(first)                         // next frame: canFocus has been applied
       delay(120); if (lastKey[0] == null) tryFocus(first) // retry once if the dock's focus loss raced us
     } else { delay(220); grid.scrollToItem(0) }

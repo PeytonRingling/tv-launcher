@@ -120,7 +120,11 @@ class RemoteKeysActivityTest {
       assertTrue(down(265))
       assertEquals(netflix, shadowOf(ctx).nextStartedActivity?.component)
       assertTrue(service.routeButton(KeyEvent(KeyEvent.ACTION_UP, 265)))
-      LauncherState(Prefs(ctx)).changeAppKeysOn(false)
+      val state = LauncherState(Prefs(ctx))
+      state.bindKey(RemoteKeys.ButtonId("k265"), "missing.streaming.app")
+      assertTrue(down(265))
+      assertEquals(netflix, shadowOf(ctx).nextStartedActivity?.component)
+      state.changeAppKeysOn(false)
       assertFalse(down(265))
     } finally {
       RemoteShortcutService.launcherActive = false
@@ -156,6 +160,27 @@ class RemoteKeysActivityTest {
     a.st.ambient = true
     assertEquals("OK only wakes", true to true, press(a, KeyEvent.KEYCODE_DPAD_CENTER))
     assertFalse(a.st.ambient)
+  }
+
+  @Test fun singleTapWithHoldConfiguredWorksDuringReload() {
+    val a = activity()
+    a.st.bindGesture(RemoteKeys.ButtonId("k265"), "Hold", RemoteKeys.INPUTS)
+    a.st.releaseArtwork()
+    assertFalse(a.st.appsLoaded)
+    assertEquals(true to true, press(a, 265))
+    assertEquals(netflix, shadowOf(a).nextStartedActivity?.component)
+    assertFalse(a.st.inputsOpen)
+  }
+
+  @Test fun keyTestCountsFreshTapsOnly() {
+    val a = activity()
+    a.st.screen = Screen.REMOTE_KEYS
+    repeat(10) { press(a, 265) }
+    a.dispatchKeyEvent(KeyEvent(0, 100, KeyEvent.ACTION_DOWN, 265, 1))
+    assertEquals(10, a.st.lastKey?.taps)
+    press(a, KeyEvent.KEYCODE_DPAD_RIGHT)
+    assertEquals(1, a.st.lastKey?.taps)
+    assertNull(shadowOf(a).nextStartedActivity)
   }
 
   @Test fun keyTestScreenRecordsAndDoesNotLaunch() {

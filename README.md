@@ -2,6 +2,12 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 4.6.2 (build 20)
+
+- All apps takes focus when the app list arrives late. Minimal layout recovers if Android sends a key release to another window.
+- Normal taps on buttons with extra gestures work while apps reload. The optional streaming button service can fall back to the built-in app if a custom app was removed.
+- **Settings → Remote → Remote key test** counts consecutive taps of the same button. See [troubleshooting](docs/REMOTE_KEYS.md) for missed presses.
+
 ## 4.6.1 (build 19)
 
 - Home draws the saved dock before starting background refreshes. Unchanged dock artwork and wallpaper blur can be reused across launches.

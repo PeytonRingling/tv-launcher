@@ -21,7 +21,7 @@ fun RemoteKeysScreen(st: LauncherState) {
   var gesture by remember { mutableStateOf("Press") }
   val first = remember { FocusRequester() }
   LaunchedEffect(st.remotePick) { delay(50); tryFocus(first) }
-  DisposableEffect(Unit) { onDispose { st.remotePick = false } }
+  DisposableEffect(Unit) { onDispose { st.remotePick = false; st.lastKey = null } }
   val last = st.lastKey; val bind = st.lastBindable
   fun appLabel(t: String) = when (t) {
     RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"
@@ -34,7 +34,7 @@ fun RemoteKeysScreen(st: LauncherState) {
         T("Remote buttons", 40.sp, weight = FontWeight.Light)
         Spacer(Modifier.height(18.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0x26FFFFFF)).padding(24.dp)) {
-          T("LAST BUTTON", 11.sp, weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.55f), spacing = 1.5.sp)
+          T(last?.let { "LAST BUTTON  ·  ${it.taps}×" } ?: "LAST BUTTON", 11.sp, weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.55f), spacing = 1.5.sp)
           Spacer(Modifier.height(6.dp))
           T(last?.let { RemoteKeys.name(it.code) } ?: "Press any button", 30.sp, weight = FontWeight.Medium)
           Spacer(Modifier.height(6.dp))
@@ -43,7 +43,7 @@ fun RemoteKeysScreen(st: LauncherState) {
           if (!last?.device.isNullOrBlank()) T("from ${last!!.device}", 13.sp, Modifier.padding(top = 4.dp), color = Ink.copy(alpha = 0.55f))
         }
         Spacer(Modifier.height(18.dp))
-        T("Buttons pressed here never open anything, so you can test them safely.", 14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 2)
+        T("Tap the same button 10 times. The count shows how many taps reached the launcher.", 14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 2)
         Spacer(Modifier.height(10.dp))
         T("If a button like Netflix shows nothing at all, the TV handles it before any app sees it. On Google TV that " +
           "can happen when Google TV Home is disabled. See docs/REMOTE_KEYS.md for the restore command.",

@@ -1,5 +1,11 @@
 # Remote app buttons (Netflix, YouTube, Prime Video…)
 
+## When navigation and streaming buttons both miss presses
+
+1. In **Settings → Remote → Remote key test**, tap Right ten times separately. The count beside **Last button** excludes held repeats. Switch to a branded button and repeat. A different button resets the count. The timing measures delivery to this screen only.
+2. Compare the arrows in Android TV settings. If **TV Launcher streaming buttons** is enabled under Android Accessibility, temporarily turn just that service off and repeat. This stops the optional shortcuts outside Home. Re-enable it if nothing changes.
+3. If Android settings still misses taps, try fresh batteries and compare with the Google TV phone remote. A difference helps isolate the physical remote or its connection. Leave the default Home and Google packages unchanged during this check.
+
 ## When only Netflix works
 
 First open **Settings → Remote → Remote key test**. Press each branded button once.
