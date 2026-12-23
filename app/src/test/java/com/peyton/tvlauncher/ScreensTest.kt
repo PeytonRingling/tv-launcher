@@ -823,6 +823,33 @@ class ScreensTest {
   }
   private fun press(code: Int) { rule.onRoot().performKeyInput { pressKey(androidx.compose.ui.input.key.Key(code)) }; advance(100) }
 
+  @Test fun drawerTakesFocusWhenAppsArriveLate() {
+    val st = state()
+    val apps = st.apps
+    st.releaseArtwork()
+    st.allApps = true
+    bubbling(st)
+    st.updateApps(apps)
+    settle(3)
+    press(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+    assertEquals(1, launchCalls)
+  }
+
+  @Test fun minimalDockRecoversWhenReleaseGoesToOverlay() {
+    val st = state()
+    st.changeLayout(HomeLayout.MINIMAL)
+    bubbling(st)
+    rule.onRoot().performKeyInput { keyDown(Key.DirectionCenter) }
+    advance(350)
+    st.allApps = true
+    advance(400)
+    rule.onRoot().performKeyInput { keyUp(Key.DirectionCenter) }
+    st.allApps = false
+    advance(400)
+    press(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+    assertEquals(1, launchCalls)
+  }
+
   /** Minimal layout: a key that reveals the hidden dock is used up only if it's a navigation key. */
   @Test fun minimalDockRevealPassesVolumeAndAppButtons() {
     val st = state(); st.changeLayout(HomeLayout.MINIMAL)

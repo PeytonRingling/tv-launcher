@@ -20,7 +20,9 @@ internal class ShortcutGestures(private val open: (String) -> Unit) {
     presses.clear()
   }
 
-  fun handle(event: KeyEvent, st: LauncherState): Boolean {
+  fun handle(event: KeyEvent, st: LauncherState, installed: (String) -> Boolean = { pkg ->
+    (if (st.appsLoaded) st.apps else st.dockSnapshot).any { it.pkg == pkg }
+  }): Boolean {
     val code = event.keyCode
     if (RemoteKeys.isReserved(code)) return false
     val id = RemoteKeys.ButtonId.of(code, event.scanCode) ?: return false
@@ -47,7 +49,7 @@ internal class ShortcutGestures(private val open: (String) -> Unit) {
     val double = st.doubleKeys[id]
     val hold = st.holdKeys[id]
     if (double == null && hold == null) return false
-    val single = RemoteKeys.target(code, event.scanCode, st.appKeys, st.appKeysOn) { pkg -> st.apps.any { it.pkg == pkg } }
+    val single = RemoteKeys.target(code, event.scanCode, st.appKeys, st.appKeysOn, installed)
     val press = Press(single, double, hold)
     presses[id] = press
     if (hold != null) handler.postDelayed({
@@ -78,9 +80,14 @@ class RemoteShortcutService : AccessibilityService() {
     if (id !in RemoteKeys.DEFAULTS) return false
     val prefs = getSharedPreferences("launcher", MODE_PRIVATE)
     val user = RemoteKeys.parse(prefs.getString("appKeys", null))
-    val target = user[id] ?: RemoteKeys.DEFAULTS[id]?.firstOrNull()?.takeIf { prefs.getBoolean("appKeysOn", true) }
-    if (target == null || target.startsWith("@") || target == packageName) return false
-    val intent = Apps.intentFor(this, target) ?: return false
+    // Match Home when a custom app was removed. Launcher-only actions still pass through.
+    var resolved: android.content.Intent? = null
+    val target = RemoteKeys.target(code, 0, user, prefs.getBoolean("appKeysOn", true)) { pkg ->
+      resolved = Apps.intentFor(this, pkg)
+      resolved != null
+    } ?: return false
+    if (target.startsWith("@") || target == packageName) return false
+    val intent = resolved ?: return false
     if (runCatching { startActivity(intent) }.isFailure) return false
     consumed.add(code)
     return true

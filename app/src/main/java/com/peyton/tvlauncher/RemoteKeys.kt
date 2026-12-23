@@ -90,7 +90,7 @@ object RemoteKeys {
 }
 
 /** Last key seen by the launcher (shown on the Remote key test screen). */
-data class KeySeen(val code: Int, val scan: Int, val device: String, val at: Long, val deliveryMs: Long? = null)
+data class KeySeen(val code: Int, val scan: Int, val device: String, val at: Long, val deliveryMs: Long? = null, val taps: Int = 1)
 
 /** What [MainActivity.dispatchKeyEvent] does with one key event. Pure, so the whole policy is unit-tested. */
 sealed interface KeyRoute {

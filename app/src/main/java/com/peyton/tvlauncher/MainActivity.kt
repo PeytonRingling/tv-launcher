@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity(), Actions {
   private var lastInput = SystemClock.uptimeMillis()
   private val gestures = ShortcutGestures { target ->
     stopAmbient()
-    openKeyTarget(target, st.apps.firstOrNull { it.pkg == target }?.let { shortcutIntent(it) })
+    openKeyTarget(target, shortcutApp(target)?.let { shortcutIntent(it) })
   }
   private val keys = KeyPolicy()
   private var ambientJob: Job? = null
@@ -276,20 +276,29 @@ class MainActivity : ComponentActivity(), Actions {
 
   // ------------------------------------------------------------ input / idle
 
+  private fun shortcutApp(pkg: String) =
+    (if (st.appsLoaded) st.apps else st.dockSnapshot).firstOrNull { it.pkg == pkg }
+
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     lastInput = SystemClock.uptimeMillis()
     val keyTest = st.screen == Screen.REMOTE_KEYS
     if (keyTest) gestures.cancel()
     if (keyTest && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-      val seen = KeySeen(event.keyCode, event.scanCode, event.device?.name ?: "", event.eventTime, (lastInput - event.eventTime).coerceAtLeast(0L))
+      val previous = st.lastKey
+      val device = event.device?.name ?: ""
+      val taps = previous?.takeIf { it.code == event.keyCode && it.scan == event.scanCode && it.device == device }?.taps ?: 0
+      val seen = KeySeen(event.keyCode, event.scanCode, device, event.eventTime,
+        (lastInput - event.eventTime).coerceAtLeast(0L), taps + 1)
       st.lastKey = seen
       if (!st.remotePick && !RemoteKeys.isReserved(event.keyCode) && RemoteKeys.ButtonId.of(event.keyCode, event.scanCode) != null) st.lastBindable = seen
     }
-    if (!keyTest && gestures.handle(event, st)) return true
+    if (!keyTest && gestures.handle(event, st) { pkg ->
+        shortcutApp(pkg)?.component != null || Apps.canOpen(this, pkg)
+      }) return true
     var resolved: Intent? = null
     val route = keys.route(event.keyCode, event.scanCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount, st.ambient, keyTest) { c, s ->
       RemoteKeys.target(c, s, st.appKeys, st.appKeysOn) { pkg ->
-        val app = (if (st.appsLoaded) st.apps else st.dockSnapshot).firstOrNull { it.pkg == pkg }
+        val app = shortcutApp(pkg)
         resolved = app?.let { shortcutIntent(it) } ?: Apps.intentFor(this, pkg)
         resolved != null
       }
