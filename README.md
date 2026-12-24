@@ -10,8 +10,9 @@ A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Pla
 - **Back up, restore & edit from phone** now also changes the layout, wallpaper, clock, cards, ambient delay and night mode, and shows Diagnostics as text you can copy.
 - **Diagnostics** counts late frames for each screen and shows the time from process start to first draw.
 - Screen readers such as TalkBack now read out buttons, menus and code entry.
+- Also new since 4.7: back up, restore and edit from your phone, a sleep timer, and double press and hold inside other apps. See 4.8 below.
 
-## 4.8 (build 25)
+## 4.8 (build 25, released as part of 4.9)
 
 - **Settings → System → Back up, restore & edit from phone**: scan the code to edit the note, countdown and dock on your phone. Download a backup of your settings, buttons and uploaded photos, and restore it on this TV or a new one. Your API.Bible key is never in a backup. The file does hold your ZIP code and photos, so keep it private.
 - **Sleep timer**: turns the TV off in 30, 60 or 90 minutes. Use the new Home card, a remote button or Settings → System. A reminder shows one minute before, and any button cancels it. It needs **Streaming buttons in other apps** and Android 9 or later.
