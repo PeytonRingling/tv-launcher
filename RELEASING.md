@@ -26,7 +26,7 @@ The keystore is **not** in this repo (`*.keystore`, `*.jks`, `*.p12` are git-ign
 # -> app/build/outputs/apk/release/app-release.apk
 ```
 * `versionCode` **must be higher** than the installed one, or the updater refuses it. History: v4.0=5, v4.1=6, v4.2=7, v4.3=8, v4.4.2=14, v4.5=15, v4.5.1=16 (private Drive builds used 9–13).
-  The defaults in `app/build.gradle.kts` target the next release (22 / "4.7"), so always pass `-Pvc/-Pvn` for a new one
+  The defaults in `app/build.gradle.kts` target the next release (23 / "4.7"), so always pass `-Pvc/-Pvn` for a new one
   and update the defaults in the same commit.
 * Verify before delivering:
   ```bash

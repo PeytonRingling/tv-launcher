@@ -2,7 +2,7 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
-## 4.7 (build 22)
+## 4.7 (build 23)
 - The release build is now shrunk and optimized with R8. Class names are kept, so error reports stay readable.
 - Streaming buttons open their app straight from the TV Launcher screensaver, and keep working while a system panel covers Home (with the optional service on).
 - A streaming button with no installed app now says so. Press it again to choose an app for it.
