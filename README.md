@@ -2,6 +2,21 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.6 (build 33)
+
+- **Fixed a crash on the ambient screen and screensaver**: a group photo with faces across most of the picture could close the launcher. This bug was in 4.7 too.
+- **Change the photo on the ambient screen** with Left and Right. Any other button still returns to Home. In the system screensaver, every button still closes it.
+- The same photo no longer shows twice in a row when the photos start over.
+- A photo preview that was cut off while being saved no longer stays broken.
+- Also new since 4.7, the last public release:
+  - **Calendar card**, and a row of recent apps in All apps.
+  - **Kids mode** with a PIN, a daily time limit and a bedtime.
+  - **Night mode**, a **sleep timer** and **severe weather alerts**.
+  - **Back up, restore and edit from your phone**. Your API.Bible key and calendar links are encrypted on the way when you scan the code.
+  - **Settings has sections** and remembers your place. **Settings → System → What's new** lists the new features and opens each one's setting.
+  - **Settings → System → Privacy** shows everything the launcher contacts, with a switch for each.
+  - **Plain Home**: a simple app list opens if the launcher keeps closing unexpectedly.
+
 ## 5.5 (build 32)
 
 - **Settings → System → What's new** lists the features added since 4.7. Press OK on one to go straight to its setting. After an update, features added since your last version are marked. The list is built into the app, so nothing is downloaded.

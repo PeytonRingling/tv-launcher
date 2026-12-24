@@ -338,6 +338,10 @@ class MainActivity : ComponentActivity(), Actions {
       val opens = RemoteKeys.target(event.keyCode, event.scanCode, st.appKeys, true) { true }
       RemoteKeys.BRANDS.firstOrNull { it.second == opens }?.let { st.testedBrands += it.second }
     }
+    if (st.ambient && !keyTest && (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+      if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) st.ambientStep += if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+      return true
+    }
     if (!keyTest && gestures.handle(event, st) { pkg ->
         shortcutApp(pkg)?.component != null || Apps.canOpen(this, pkg)
       }) { stopAmbient(); return true }

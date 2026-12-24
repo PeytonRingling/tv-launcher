@@ -349,6 +349,14 @@ class RemoteKeysActivityTest {
     assertFalse(a.st.ambient)
   }
 
+  @Test fun leftAndRightChangeTheAmbientPhoto() {
+    val a = activity(); a.st.ambient = true; val s = a.st.ambientStep
+    assertEquals(true to true, press(a, KeyEvent.KEYCODE_DPAD_RIGHT)); assertEquals(true to true, press(a, KeyEvent.KEYCODE_DPAD_RIGHT)); assertEquals(s + 2, a.st.ambientStep)
+    press(a, KeyEvent.KEYCODE_DPAD_LEFT); assertEquals(s + 1, a.st.ambientStep); assertTrue(a.st.ambient)
+    press(a, KeyEvent.KEYCODE_DPAD_UP); assertFalse("any other button returns", a.st.ambient)
+    press(a, KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("only on the ambient screen", s + 1, a.st.ambientStep)
+  }
+
   @Test fun singleTapWithHoldConfiguredWorksDuringReload() {
     val a = activity()
     a.st.bindGesture(RemoteKeys.ButtonId("k265"), "Hold", RemoteKeys.INPUTS)

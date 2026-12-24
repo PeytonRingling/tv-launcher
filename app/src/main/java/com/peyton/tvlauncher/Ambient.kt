@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 /** Where the ambient screen gets photos and their analysis (MainActivity, the screensaver, tests). Blocking calls. */
@@ -40,14 +42,16 @@ interface AmbientSource {
 
 private const val SLIDE_MS = 16_000
 private const val FADE_MS = 2_600
+/** After Left or Right. */
+private const val QUICK_FADE_MS = 500
 
 /** One prepared slide: bitmaps decoded and crops computed off the main thread; drawing never allocates. */
 private class Shown(val id: Int, val spec: SlideSpec, val imgs: List<ImageBitmap>, val crops: List<NRect>, val focus: NRect?,
-                    val blur: ImageBitmap?, val filters: List<ColorFilter?>, val zoomIn: Boolean)
+                    val blur: ImageBitmap?, val filters: List<ColorFilter?>, val zoomIn: Boolean, val fadeMs: Int)
 
 private val darken55 = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.45f, 0f, 0f, 0f, 0f, 0f, 0.45f, 0f, 0f, 0f, 0f, 0f, 0.45f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
 
-private fun prepare(src: AmbientSource, spec: SlideSpec, id: Int, screenW: Int, screenH: Int, enhance: Boolean): Shown? {
+private fun prepare(src: AmbientSource, spec: SlideSpec, id: Int, screenW: Int, screenH: Int, enhance: Boolean, fadeMs: Int): Shown? {
   fun meta(p: Photo, b: Bitmap) = src.photoMeta(p) ?: run {   // not analysed yet: plain centre crop, no faces
     val (c, f) = Crop.fit(b.width, b.height, emptyList(), 0.5f, 0.45f, 16f / 9f)
     PhotoMeta(b.width, b.height, emptyList(), 0.5f, 0.45f, c, f, 100f, null, 0f, 1f, 0.5f)
@@ -60,7 +64,7 @@ private fun prepare(src: AmbientSource, spec: SlideSpec, id: Int, screenW: Int, 
       val m = meta(spec.p, b)
       val crop = m.crop
       Shown(id, spec, listOf(b.asImageBitmap()), listOf(crop), m.faces.takeIf { it.isNotEmpty() }?.let { NRect.union(it.map { f -> f.within(crop) }) }
-        ?: NRect(m.subjectX - 0.1f, m.subjectY - 0.1f, m.subjectX + 0.1f, m.subjectY + 0.1f).within(crop), null, listOf(filt(m)), zoomIn)
+        ?: NRect(m.subjectX - 0.1f, m.subjectY - 0.1f, m.subjectX + 0.1f, m.subjectY + 0.1f).within(crop), null, listOf(filt(m)), zoomIn, fadeMs)
     }
     is SlideSpec.Contain -> {
       val b0 = src.loadCover(spec.p, (screenH * 0.75f).toInt(), (screenH * 1.06f).toInt()) ?: return null
@@ -68,7 +72,7 @@ private fun prepare(src: AmbientSource, spec: SlideSpec, id: Int, screenW: Int, 
       // Faces mapped from image space into the screen frame where the photo is drawn (height 94%, centred).
       val h = screenH * 0.94f; val w = h * b0.width / b0.height; val ox = (screenW - w) / 2; val oy = (screenH - h) / 2
       val focus = NRect.union(m.faces)?.let { f -> NRect((ox + f.l * w) / screenW, (oy + f.t * h) / screenH, (ox + f.r * w) / screenW, (oy + f.b * h) / screenH) }
-      Shown(id, spec, listOf(b0.asImageBitmap()), listOf(NRect.FULL), focus, Photos.blurFill(b0).asImageBitmap(), listOf(filt(m)), zoomIn)
+      Shown(id, spec, listOf(b0.asImageBitmap()), listOf(NRect.FULL), focus, Photos.blurFill(b0).asImageBitmap(), listOf(filt(m)), zoomIn, fadeMs)
     }
     is SlideSpec.Pair2 -> {
       val (pw, ph) = pairPanel(screenW, screenH)
@@ -77,7 +81,7 @@ private fun prepare(src: AmbientSource, spec: SlideSpec, id: Int, screenW: Int, 
       val ma = meta(spec.a, a); val mb = meta(spec.b, b)
       val ca = Crop.fit(a.width, a.height, ma.faces, ma.subjectX, ma.subjectY, pw / ph).first
       val cb = Crop.fit(b.width, b.height, mb.faces, mb.subjectX, mb.subjectY, pw / ph).first
-      Shown(id, spec, listOf(a.asImageBitmap(), b.asImageBitmap()), listOf(ca, cb), null, Photos.blurFill(a).asImageBitmap(), listOf(filt(ma), filt(mb)), zoomIn)
+      Shown(id, spec, listOf(a.asImageBitmap(), b.asImageBitmap()), listOf(ca, cb), null, Photos.blurFill(a).asImageBitmap(), listOf(filt(ma), filt(mb)), zoomIn, fadeMs)
     }
   }
 }
@@ -86,30 +90,38 @@ private fun prepare(src: AmbientSource, spec: SlideSpec, id: Int, screenW: Int, 
 fun pairPanel(w: Int, h: Int): Pair<Float, Float> { val m = h * 0.034f; val gap = w * 0.024f; return ((w - 2 * m - gap) / 2) to (h - 2 * m) }
 
 @Composable
-fun AmbientScreen(photos: List<Photo>, src: AmbientSource, weather: Weather?, use24h: Boolean, celsius: Boolean, clock: ClockLook? = null, enhance: Boolean = false, place: String = "") {
+fun AmbientScreen(photos: List<Photo>, src: AmbientSource, weather: Weather?, use24h: Boolean, celsius: Boolean, clock: ClockLook? = null, enhance: Boolean = false, place: String = "",
+                  /** Counts Right presses up and Left presses down; null when buttons only close the screen. */ step: Int? = null) {
+  val steps = rememberUpdatedState(step ?: 0)
   var slides by remember { mutableStateOf(listOf<Shown>()) }
   val nextId = remember { intArrayOf(0) }   // outlives the effect: ids stay unique when the photo list changes
   BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
     val sw = constraints.maxWidth; val sh = constraints.maxHeight
     LaunchedEffect(photos, enhance, sw, sh) {
       if (photos.isEmpty() || sw <= 0) return@LaunchedEffect
-      var misses = 0
+      val show = SlideShow { withContext(Dispatchers.IO) { AmbientPlan.build(photos.shuffled().map { it to src.photoMeta(it) }) } }
+      var fails = 0; var back = false; var quick = false; var seen = steps.value
       while (true) {
-        val plan = withContext(Dispatchers.IO) { AmbientPlan.build(photos.shuffled().map { it to src.photoMeta(it) }) }
-        if (plan.isEmpty()) break
-        var shown = 0
-        for (spec in plan) {
-          val s = withContext(Dispatchers.Default) { try { prepare(src, spec, nextId[0]++, sw, sh, enhance) } catch (_: Throwable) { null } }
-          if (s == null) { if (++misses > plan.size * 2 && slides.isEmpty()) return@LaunchedEffect; continue }
-          shown++
-          slides = (slides + s).takeLast(2)
-          delay((SLIDE_MS - FADE_MS).toLong())
+        val spec = (if (back) show.back() else show.next()) ?: break
+        val s = withContext(Dispatchers.Default) { try { prepare(src, spec, nextId[0]++, sw, sh, enhance, if (quick) QUICK_FADE_MS else FADE_MS) } catch (_: Throwable) { null } }
+        if (s == null) {
+          show.drop(back); back = back && show.canGoBack
+          if (++fails % show.passSize.coerceAtLeast(1) == 0) {   // every photo failed: don't spin on re-planning
+            if (slides.isEmpty() && fails >= show.passSize * 2) return@LaunchedEffect
+            delay(SLIDE_MS.toLong())
+          }
+          continue
         }
-        if (shown == 0) delay(SLIDE_MS.toLong())   // every photo failed (deleted, unreadable): don't spin on re-planning
+        fails = 0
+        slides = (slides + s).takeLast(2)
+        delay(s.fadeMs.toLong())   // one change at a time: the slide below has to stay until this one covers it
+        val want = withTimeoutOrNull((SLIDE_MS - 2 * FADE_MS).toLong()) { snapshotFlow { steps.value }.first { it != seen && (it > seen || show.canGoBack).also { ok -> if (!ok) seen = it } } }
+        quick = want != null; back = want != null && want < seen
+        if (want != null) seen = want
       }
     }
     slides.forEach { s -> key(s.id) { SlideView(s) { slides = slides.dropWhile { it.id != s.id } } } }
-    AmbientOverlay(weather, use24h, celsius, clock, place)
+    AmbientOverlay(weather, use24h, celsius, clock, place, step)
   }
 }
 
@@ -119,7 +131,7 @@ private fun SlideView(s: Shown, onShown: () -> Unit) {
   val p = remember { Animatable(0f) }
   LaunchedEffect(s.id) {
     // Once this slide covers the screen the one below is dropped: no double overdraw, and its bitmap is free before the next decode.
-    launch { fade.animateTo(1f, tween(FADE_MS)); onShown() }
+    launch { fade.animateTo(1f, tween(s.fadeMs)); onShown() }
     p.animateTo(1f, tween(SLIDE_MS + FADE_MS * 2, easing = LinearEasing))
   }
   val d = LocalDensity.current
@@ -174,13 +186,13 @@ private fun DrawScope.drawCrop(img: ImageBitmap, c: NRect, at: Offset, sz: Size,
 }
 
 @Composable
-private fun AmbientOverlay(weather: Weather?, use24h: Boolean, celsius: Boolean, clock: ClockLook?, place: String) {
+private fun AmbientOverlay(weather: Weather?, use24h: Boolean, celsius: Boolean, clock: ClockLook?, place: String, step: Int?) {
   val now = rememberNow()
   val minute = now / 60_000          // burn-in protection: nudge a few dp every minute
   val nudgeX = ((minute * 37) % 17 - 8).toInt().dp
   val nudgeY = ((minute * 53) % 11 - 5).toInt().dp
   var hint by remember { mutableStateOf(true) }
-  LaunchedEffect(Unit) { delay(4500); hint = false }
+  LaunchedEffect(step) { hint = true; delay(4500); hint = false }
   val hintA by animateFloatAsState(if (hint) 1f else 0f, tween(900), label = "h")
   Box(Modifier.fillMaxSize()) {
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.45f).background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xB3000000))))
@@ -203,8 +215,8 @@ private fun AmbientOverlay(weather: Weather?, use24h: Boolean, celsius: Boolean,
         }
       }
     }
-    Box(Modifier.align(Alignment.TopEnd).padding(36.dp).graphicsLayer { alpha = hintA }.glass(RoundedCornerShape(50), fill = Color(0x33000000)).padding(horizontal = 18.dp, vertical = 8.dp)) {
-      T("Press any button to return", 13.sp, color = Ink.copy(alpha = 0.8f))
+    Box(Modifier.align(Alignment.TopEnd).padding(36.dp).graphicsLayer { alpha = hintA }.glass(RoundedCornerShape(50), fill = Color(0x99000000)).padding(horizontal = 18.dp, vertical = 8.dp)) {
+      T(if (step == null) "Press any button to return" else "‹ ›  Change photo   ·   Any other button returns", 13.sp, color = Ink.copy(alpha = 0.8f))
     }
   }
 }

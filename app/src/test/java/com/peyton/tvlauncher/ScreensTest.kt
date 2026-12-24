@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Rule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import androidx.compose.ui.input.key.Key
@@ -468,6 +469,22 @@ class ScreensTest {
   @Test fun ambientPortraitPair() = ambientShot("A1_ambient_portrait_pair", listOf(analyzed("p832"), analyzed("p838")))
   @Test fun ambientSinglePortrait() = ambientShot("A2_ambient_single_portrait_blur_fill", listOf(analyzed("p1027")),
     ClockLook(ClockStyle.CORNER, ClockFont.INTER, ClockWeight.LIGHT, inAmbient = true))
+
+  /** Left and Right change the photo without waiting for the next one; back shows the very same photo again. */
+  @Test fun ambientLeftAndRight() {
+    val shown = java.util.Collections.synchronizedList(ArrayList<String>()); val st = state()
+    val src = object : AmbientSource { override fun photoMeta(p: Photo): PhotoMeta? = null; override fun loadCover(p: Photo, w: Int, h: Int) = Photos.decodeCover(ctx, p, w, h).also { shown += p.asset!! } }
+    rule.mainClock.autoAdvance = false
+    rule.setContent { AmbientScreen(st.wallpapers, src, null, false, false, step = st.ambientStep) }
+    fun run(ms: Int) = repeat(ms / 250) { advance(250); Thread.sleep(40) }
+    run(4000); assertEquals(1, shown.size)
+    st.ambientStep--; run(1500); assertEquals("nothing before the first one", 1, shown.size)
+    st.ambientStep++; run(1500); assertEquals(2, shown.size); assertNotEquals(shown[0], shown[1])
+    rule.onRoot().captureRoboImage("../screens/v54/A3_ambient_hint.png")
+    st.ambientStep--; run(1500); assertEquals(3, shown.size); assertEquals(shown[0], shown[2])
+    st.ambientStep++; run(1500); assertEquals(shown[1], shown[3])
+    run(14_000); assertTrue("still changes by itself", shown.size >= 5)
+  }
 
   /** Original with face (yellow), naive centre crop (red) and face-aware crop (green), next to both results. */
   @Test fun faceAwareCropExample() {

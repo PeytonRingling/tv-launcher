@@ -106,11 +106,13 @@ object Crop {
     val half = 0.5f / s
     cx = cx.coerceIn(half, 1f - half); cy = cy.coerceIn(half, 1f - half)
     if (f != null) {   // guarantee containment
-      cx = cx.coerceIn(f.r - half, f.l + half).coerceIn(half, 1f - half)
-      cy = cy.coerceIn(f.b - half, f.t + half).coerceIn(half, 1f - half)
+      cx = between(cx, f.r - half, f.l + half).coerceIn(half, 1f - half)
+      cy = between(cy, f.b - half, f.t + half).coerceIn(half, 1f - half)
     }
     return Triple(s, (0.5f - cx) * s, (0.5f - cy) * s)
   }
+  /** At full zoom the box exactly fills the window, and rounding can put [lo] a hair above [hi]; coerceIn would throw while drawing. */
+  private fun between(v: Float, lo: Float, hi: Float) = if (lo <= hi) v.coerceIn(lo, hi) else (lo + hi) / 2
   /** Visible window (frame-normalized) for a pose, for tests. */
   fun window(s: Float, tx: Float, ty: Float): NRect { val cx = 0.5f - tx / s; val cy = 0.5f - ty / s; val h = 0.5f / s; return NRect(cx - h, cy - h, cx + h, cy + h) }
   private fun ease(t: Float) = (t * t * (3 - 2 * t)).coerceIn(0f, 1f)
@@ -262,6 +264,33 @@ object Ingest {
     if (PhotoMetaStore.get(ctx, p) == null) PhotoMetaStore.put(ctx, p, Analyzer.analyze(bmp, o.outWidth, o.outHeight, faces))
     bmp.recycle()
   }
+}
+
+/** The slides of the ambient screen in order: endless shuffled passes, and back through what was already shown. */
+class SlideShow(private val pass: suspend () -> List<SlideSpec>) {
+  private val shown = ArrayList<SlideSpec>()
+  private val queue = ArrayDeque<SlideSpec>()
+  private var pos = -1
+  var passSize = 0; private set
+  val canGoBack get() = pos > 0
+
+  /** Null when there is nothing to show. */
+  suspend fun next(): SlideSpec? {
+    if (pos < shown.lastIndex) return shown[++pos]
+    if (queue.isEmpty()) {
+      val p = pass(); passSize = p.size
+      // A new pass never opens with the slide that is still on screen.
+      if (p.size > 1 && p[0] == shown.lastOrNull()) queue.addAll(p.drop(1) + p[0]) else queue.addAll(p)
+    }
+    val s = queue.removeFirstOrNull() ?: return null
+    shown += s; if (shown.size > KEEP) shown.removeAt(0)
+    pos = shown.lastIndex
+    return s
+  }
+  fun back(): SlideSpec = shown[--pos]
+  /** The slide just returned couldn't be loaded (deleted, unreadable). */
+  fun drop(back: Boolean) { shown.removeAt(pos); if (!back) pos-- }
+  companion object { const val KEEP = 50 }
 }
 
 /** What the ambient screen shows next. */
