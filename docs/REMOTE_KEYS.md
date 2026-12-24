@@ -44,7 +44,7 @@ Netflix is answered by a separate MediaTek service (`com.mstar.netflixobserver`)
 
 In Settings → Remote → Streaming buttons in other apps, open Android Accessibility settings
 and enable **TV Launcher streaming buttons** only if you want branded buttons handled outside Home.
-Android grants key filtering permission. The service handles recognized streaming keycodes only,
+Android grants key filtering permission. The service handles recognized streaming keycodes and app buttons you set up yourself (never media, channel, number or color keys),
 does not request window content and keeps no key history. It passes through navigation, volume,
 power and unknown keys. Disable it if the TV starts skipping D-pad positions or volume stops repeating.
 Some firmware handles buttons before even this filter sees them. A mapping to a launcher menu works

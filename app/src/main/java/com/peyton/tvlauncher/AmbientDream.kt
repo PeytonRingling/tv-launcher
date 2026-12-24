@@ -1,6 +1,7 @@
 package com.peyton.tvlauncher
 
 import android.service.dreams.DreamService
+import android.view.KeyEvent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,9 +72,19 @@ class AmbientDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
     registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
   }
 
-  override fun onDreamingStarted() { super.onDreamingStarted(); registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
-  override fun onDreamingStopped() { registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE); super.onDreamingStopped() }
+  companion object { @Volatile internal var showing = false; private set }
+
+  /** A streaming button opens its app straight from the screensaver. Every other key just wakes the TV, as before. */
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+      StreamingButtons.intentFor(this, event.keyCode, event.scanCode)?.let { runCatching { startActivity(it) } }
+    return super.dispatchKeyEvent(event)
+  }
+
+  override fun onDreamingStarted() { super.onDreamingStarted(); showing = true; registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
+  override fun onDreamingStopped() { showing = false; registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE); super.onDreamingStopped() }
   override fun onDetachedFromWindow() {
+    showing = false
     registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
     super.onDetachedFromWindow()

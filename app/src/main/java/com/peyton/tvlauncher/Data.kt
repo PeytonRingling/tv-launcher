@@ -446,6 +446,10 @@ class LauncherState(private val prefs: Prefs) {
   /** Remote key test: the last key of any kind, and the last one that could be given an app. */
   var lastKey by mutableStateOf<KeySeen?>(null)
   var lastBindable by mutableStateOf<KeySeen?>(null)
+  /** Remote key test: streaming apps whose button has reached the launcher since the screen opened. */
+  var testedBrands by mutableStateOf(emptySet<String>())
+  /** The optional "Streaming buttons in other apps" service is on (read on resume). */
+  var streamService by mutableStateOf(false)
   /** Remote key test: the app list for the last button is open (BACK closes it first). */
   var remotePick by mutableStateOf(false)
   fun changeAppKeysOn(v: Boolean) { appKeysOn = v; prefs.sp.edit().putBoolean("appKeysOn", v).apply() }

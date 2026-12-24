@@ -36,10 +36,10 @@ jobs:
           printf %s "$TVL_KEYSTORE_B64" | base64 --decode > "$TVL_STORE_FILE"
           unset TVL_KEYSTORE_B64
           test -s "$TVL_STORE_FILE"
-          tools/release.sh 21 4.6.3
+          tools/release.sh 23 4.7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verified-tv-launcher
-          path: release/tv-launcher-v4.6.3-vc21.apk
+          path: release/tv-launcher-v4.7-vc23.apk
           if-no-files-found: error
           retention-days: 7

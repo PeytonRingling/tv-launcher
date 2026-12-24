@@ -1,12 +1,12 @@
 # AGENTS.md: TV Launcher ("Glass Dock", com.peyton.tvlauncher)
 
-Kotlin + Jetpack Compose home-screen app for Peyton's Hisense Google TV (D-pad only). Development version **4.6.3, versionCode 21**. See app/build.gradle.kts for current defaults.
+Kotlin + Jetpack Compose home-screen app for Peyton's Hisense Google TV (D-pad only). Development version **4.7, versionCode 23**. See app/build.gradle.kts for current defaults.
 
 ## Build / test
 ```bash
 ./gradlew test                       # Robolectric unit + screenshot tests (renders to screens/, git-ignored)
 ./gradlew testDebugUnitTest          # same, debug variant only
-./gradlew assembleRelease -Pvc=21 -Pvn=4.6.3   # release APK -> app/build/outputs/apk/release/app-release.apk
+./gradlew assembleRelease -Pvc=23 -Pvn=4.7   # release APK -> app/build/outputs/apk/release/app-release.apk
 tools/make-testapks.sh               # regenerate git-ignored testapks/ fixtures for UpdaterE2ETest (skipped if absent)
 ```
 Needs JDK 17+ and an Android SDK with platform 34 and build-tools 34.0.0 (`local.properties` `sdk.dir=…` or `ANDROID_HOME`).

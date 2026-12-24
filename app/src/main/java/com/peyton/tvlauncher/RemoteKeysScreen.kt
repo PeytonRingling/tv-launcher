@@ -21,7 +21,7 @@ fun RemoteKeysScreen(st: LauncherState) {
   var gesture by remember { mutableStateOf("Press") }
   val first = remember { FocusRequester() }
   LaunchedEffect(st.remotePick) { delay(50); tryFocus(first) }
-  DisposableEffect(Unit) { onDispose { st.remotePick = false; st.lastKey = null } }
+  DisposableEffect(Unit) { onDispose { st.remotePick = false; st.lastKey = null; st.testedBrands = emptySet() } }
   val last = st.lastKey; val bind = st.lastBindable
   fun appLabel(t: String) = when (t) {
     RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"
@@ -42,12 +42,25 @@ fun RemoteKeysScreen(st: LauncherState) {
           last?.deliveryMs?.let { T("Android event to launcher  ·  $it ms", 13.sp, color = Ink.copy(alpha = 0.7f)) }
           if (!last?.device.isNullOrBlank()) T("from ${last!!.device}", 13.sp, Modifier.padding(top = 4.dp), color = Ink.copy(alpha = 0.55f))
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        T("STREAMING BUTTONS", 11.sp, weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.55f), spacing = 1.5.sp)
+        Spacer(Modifier.height(4.dp))
+        RemoteKeys.BRANDS.chunked(2).forEach { pair ->
+          Row(Modifier.fillMaxWidth()) {
+            pair.forEach { (name, pkg) ->
+              val seen = pkg in st.testedBrands
+              val missing = st.appsLoaded && st.apps.none { it.pkg == pkg }
+              T((if (seen) "✓ " else "○ ") + name + if (missing) " · no app" else if (seen) " · received" else "", 14.sp,
+                Modifier.weight(1f), color = Ink.copy(alpha = if (seen) 1f else 0.6f), maxLines = 1)
+            }
+          }
+        }
+        Spacer(Modifier.height(14.dp))
         T("Tap the same button 10 times. The count shows how many taps reached the launcher.", 14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 2)
         Spacer(Modifier.height(10.dp))
-        T("If a button like Netflix shows nothing at all, the TV handles it before any app sees it. On Google TV that " +
-          "can happen when Google TV Home is disabled. See docs/REMOTE_KEYS.md for the restore command.",
-          14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 5)
+        T("If a button shows nothing at all, the TV handles it before any app sees it. That can happen when Google TV " +
+          "Home is disabled. See docs/REMOTE_KEYS.md.",
+          14.sp, color = Ink.copy(alpha = 0.7f), maxLines = 4)
         Spacer(Modifier.height(10.dp))
         T("Press BACK to return to Settings.", 13.sp, color = Ink.copy(alpha = 0.55f))
       }

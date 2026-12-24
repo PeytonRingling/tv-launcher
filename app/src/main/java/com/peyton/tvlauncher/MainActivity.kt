@@ -198,7 +198,8 @@ class MainActivity : ComponentActivity(), Actions {
   override fun onResume() {
     super.onResume()
     lastInput = SystemClock.uptimeMillis()
-    RemoteShortcutService.launcherActive = true
+    RemoteShortcutService.launcherActive = hasWindowFocus()
+    st.streamService = StreamingButtons.serviceOn(this)
     if (loadJob?.isActive != true && (!st.appsLoaded || dirtyApps || SystemClock.uptimeMillis() - lastScan > 300_000L)) reloadApps()
     if (trimmed) {
       trimmed = false
@@ -239,6 +240,12 @@ class MainActivity : ComponentActivity(), Actions {
       dirtyApps = true
       if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reloadApps(250) else loadJob?.cancel()
     }
+  }
+
+  /** A system panel over the launcher takes the keys, so the optional service handles streaming buttons until it closes. */
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    RemoteShortcutService.launcherActive = hasFocus && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
   }
 
   override fun onPause() {
@@ -295,10 +302,12 @@ class MainActivity : ComponentActivity(), Actions {
         (lastInput - event.eventTime).coerceAtLeast(0L), taps + 1)
       st.lastKey = seen
       if (!st.remotePick && !RemoteKeys.isReserved(event.keyCode) && RemoteKeys.ButtonId.of(event.keyCode, event.scanCode) != null) st.lastBindable = seen
+      val opens = RemoteKeys.target(event.keyCode, event.scanCode, st.appKeys, true) { true }
+      RemoteKeys.BRANDS.firstOrNull { it.second == opens }?.let { st.testedBrands += it.second }
     }
     if (!keyTest && gestures.handle(event, st) { pkg ->
         shortcutApp(pkg)?.component != null || Apps.canOpen(this, pkg)
-      }) return true
+      }) { stopAmbient(); return true }
     var resolved: Intent? = null
     val route = keys.route(event.keyCode, event.scanCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount, st.ambient, keyTest) { c, s ->
       RemoteKeys.target(c, s, st.appKeys, st.appKeysOn) { pkg ->
@@ -307,6 +316,8 @@ class MainActivity : ComponentActivity(), Actions {
         resolved != null
       }
     }
+    if (!keyTest && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+      (route == KeyRoute.Pass || route == KeyRoute.WakeAndPass) && offerSetup(event)) return true
     return when (route) {
       KeyRoute.Swallow -> true
       KeyRoute.WakeAndSwallow -> { stopAmbient(); true }
@@ -315,6 +326,32 @@ class MainActivity : ComponentActivity(), Actions {
       KeyRoute.Pass -> super.dispatchKeyEvent(event)
     }
   }
+
+  private var offered: RemoteKeys.ButtonId? = null
+  private var offeredAt = 0L
+  /** A streaming button with nothing to open says why; a second press within 6 s goes straight to choosing its app. */
+  private fun offerSetup(event: KeyEvent): Boolean {
+    val code = event.keyCode
+    if (!st.appKeysOn || !RemoteKeys.isStreamingButton(code)) return false
+    val id = RemoteKeys.ButtonId.of(code, event.scanCode) ?: return false
+    feedback?.cancel()
+    if (id == offered && lastInput - offeredAt < 6_000L) {
+      offered = null
+      stopAmbient()
+      st.goHome(false)
+      st.lastBindable = KeySeen(code, event.scanCode, event.device?.name ?: "", event.eventTime)
+      st.remotePick = true
+      st.screen = Screen.REMOTE_KEYS
+      return true
+    }
+    offered = id; offeredAt = lastInput
+    val why = RemoteKeys.brand(code)?.let { "${it.first} isn't installed" } ?: "This button has no app yet"
+    feedback = Toast.makeText(this, "$why. Press again to choose an app.", Toast.LENGTH_LONG).also { it.show() }
+    return false
+  }
+
+  private fun labelOf(pkg: String): String = shortcutApp(pkg)?.label
+    ?: runCatching { packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString() }.getOrDefault(pkg)
 
   /** A remote app button that reached the launcher: open its app (or All apps / Settings). */
   private fun openKeyTarget(t: String, resolved: Intent?) {
@@ -325,7 +362,7 @@ class MainActivity : ComponentActivity(), Actions {
       else -> {
         // A package upgrade may have changed the cached launcher activity.
         if ((resolved != null && start(resolved)) || Apps.intentFor(this, t)?.let { start(it) } == true)
-          launched(t, st.apps.firstOrNull { it.pkg == t }?.label ?: t)
+          launched(t, labelOf(t))
         else Toast.makeText(this, "Couldn't open that app", Toast.LENGTH_SHORT).show()
       }
     }

@@ -214,4 +214,66 @@ class RemoteKeysActivityTest {
     c.resume(); c.newIntent(home)
     assertEquals("already home: back to the top", t0 + 1, a.st.homeTick)
   }
+
+  @Test fun missingAppExplainsThenSecondPressOpensSetup() {
+    val a = activity()
+    assertEquals("the first press is never swallowed", false to false, press(a, 607))
+    assertEquals("Disney+ isn't installed. Press again to choose an app.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    assertEquals(Screen.HOME, a.st.screen)
+    press(a, 607)
+    assertEquals(Screen.REMOTE_KEYS, a.st.screen)
+    assertTrue(a.st.remotePick); assertEquals(607, a.st.lastBindable?.code)
+    assertNull(shadowOf(a).nextStartedActivity)
+  }
+
+  @Test fun holdOnlyButtonStillWakesAmbient() {
+    val a = activity(); a.st.changeAppKeysOn(false)
+    a.st.bindGesture(RemoteKeys.ButtonId("k265"), "Hold", RemoteKeys.INPUTS)
+    a.st.ambient = true
+    press(a, 265)
+    assertFalse(a.st.ambient)
+  }
+
+  @Test fun serviceTakesOverWhileASystemPanelHasTheKeys() {
+    val a = activity()
+    try {
+      a.onWindowFocusChanged(true); assertTrue(RemoteShortcutService.launcherActive)
+      a.onWindowFocusChanged(false); assertFalse(RemoteShortcutService.launcherActive)
+    } finally { RemoteShortcutService.launcherActive = false }
+  }
+
+  @Test fun serviceOpensButtonsTheUserSetUp() {
+    val controller = Robolectric.buildService(RemoteShortcutService::class.java).create()
+    val service = controller.get(); RemoteShortcutService.launcherActive = false
+    val state = LauncherState(Prefs(ctx))
+    state.bindKey(RemoteKeys.ButtonId("k9001"), netflix.packageName); state.bindKey(RemoteKeys.ButtonId("s470"), netflix.packageName)
+    for ((code, scan) in listOf(9001 to 0, 0 to 470)) {
+      assertTrue(service.routeButton(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, 0, scan)))
+      assertEquals(netflix, shadowOf(ctx).nextStartedActivity?.component)
+      assertTrue(service.routeButton(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, 0, 0, scan)))
+    }
+    assertFalse(service.routeButton(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, 0, 0, 0, 0, 471)))
+    controller.destroy()
+  }
+
+  @Test fun screensaverOpensStreamingButtonsOnly() {
+    val dream = Robolectric.buildService(AmbientDream::class.java).create().get()
+    dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+    assertNull(shadowOf(ctx).nextStartedActivity)
+    dream.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, 265))
+    assertEquals(netflix, shadowOf(ctx).nextStartedActivity?.component)
+  }
+
+  @Test fun keyTestChecksOffStreamingButtons() {
+    val a = activity(); a.st.screen = Screen.REMOTE_KEYS
+    press(a, 607); press(a, 191)
+    assertEquals(setOf("com.disney.disneyplus", "com.netflix.ninja"), a.st.testedBrands)
+  }
+
+  @Test fun serviceStatusReadsAndroidSettings() {
+    assertFalse(StreamingButtons.serviceOn(ctx))
+    android.provider.Settings.Secure.putString(ctx.contentResolver, "enabled_accessibility_services",
+      "a.b/.C:" + ComponentName(ctx, RemoteShortcutService::class.java).flattenToShortString())
+    assertTrue(StreamingButtons.serviceOn(ctx))
+  }
 }
