@@ -426,10 +426,11 @@ class LauncherState(private val prefs: Prefs) {
   private var screenState by mutableStateOf(Screen.HOME)
   var screen: Screen
     get() = screenState
-    set(v) { if (v == Screen.HOME || unlocked()) screenState = v }
+    set(v) { if (v == Screen.HOME || unlocked()) { if (v == Screen.HOME) settings.reset(); screenState = v } }
+  val settings = SettingsSpot()
   var ambient by mutableStateOf(false)
   var place by mutableStateOf(prefs.weatherPlace)
-  // ---- Settings › Privacy. [Net.open] enforces the stored switches; these mirror them so the screen follows.
+  // ---- Settings › System › Privacy. [Net.open] enforces the stored switches; these mirror them so the screen follows.
   var netOn by mutableStateOf(prefs.sp.getBoolean(Net.ON, true)); private set
   private var netOff by mutableStateOf(prefs.sp.getStringSet(Net.OFF_LIST, emptySet())!!.toSet())
   /** Switched on by itself, whatever the main switch says. */

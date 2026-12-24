@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity(), Actions {
           st.moving != null -> st.moving = null
           st.remotePick -> st.remotePick = false
           st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS, Screen.KIDS, Screen.PRIVACY) -> st.screen = Screen.SETTINGS
+          st.screen == Screen.SETTINGS && st.settings.inRows -> st.settings.inRows = false
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
         }

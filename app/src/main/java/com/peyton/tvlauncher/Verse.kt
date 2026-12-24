@@ -31,7 +31,7 @@ enum class VerseStatus(val message: String) {
   RATE_LIMITED("API.Bible's monthly limit for this key was reached. The verse will come back when it resets."),
   OFFLINE("Couldn't reach API.Bible. Retrying when the TV is back online."),
   SERVER("API.Bible had a problem. Retrying later."),
-  OFF("Turned off in Settings › Privacy."),
+  OFF("Turned off in Settings › System › Privacy."),
 }
 
 object VerseText {

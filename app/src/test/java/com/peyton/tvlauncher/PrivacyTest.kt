@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 import java.time.LocalDate
 
-/** Settings › Privacy: the switches stop the requests themselves, not only what is on screen. */
+/** Settings › System › Privacy: the switches stop the requests themselves, not only what is on screen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PrivacyTest {
@@ -60,7 +60,7 @@ class PrivacyTest {
       assertNull(alerts); return listOf((zip as ZipResult.Failed).reason, (key as KeyCheck.Invalid).reason, (gh as GhCheck.Failed).reason, cal)
     }
     st.changeNet(false); val said = all(); assertEquals("not one request", emptyList<Any>(), h.requests.toList())
-    for (i in listOf(0, 2, 3)) assertEquals("Internet use is off in Settings › Privacy.", said[i])
+    for (i in listOf(0, 2, 3)) assertEquals("Internet use is off in Settings › System › Privacy.", said[i])
     assertNull(WeatherApi.fetchJson(place)); assertFalse(LauncherState(Prefs(ctx)).netOn)
     st.changeNet(true); all(); assertEquals(6, h.requests.size)
   }
@@ -68,7 +68,7 @@ class PrivacyTest {
   @Test fun oneServiceAtATime() = FakeHttp().use { h ->
     ZipLookup.apiBase = h.base; WxAlerts.base = h.base
     val st = LauncherState(Prefs(ctx)); st.toggleService(Net.Service.WEATHER)
-    assertEquals("Weather is off in Settings › Privacy.", (ZipLookup.lookup("10001") as ZipResult.Failed).reason); assertEquals(0, h.requests.size)
+    assertEquals("Weather is off in Settings › System › Privacy.", (ZipLookup.lookup("10001") as ZipResult.Failed).reason); assertEquals(0, h.requests.size)
     WxAlerts.fetch(place); assertEquals(1, h.requests.size)
     assertFalse(LauncherState(Prefs(ctx)).online(Net.Service.WEATHER)); st.toggleService(Net.Service.WEATHER); assertTrue(st.online(Net.Service.WEATHER))
   }
