@@ -578,6 +578,23 @@ class LauncherState(private val prefs: Prefs) {
     if (wasInFront) homeTick++
   }
 
+  /** BACK: closes the topmost thing, one at a time. */
+  fun back() { when {
+    kidsPrompt -> kidsPrompt = false
+    kidsNewPin -> kidsNewPin = false
+    kidsMore -> kidsMore = false
+    sleepOffer -> sleepOffer = false
+    dockEdit != null -> dockEdit = null
+    menuFor != null -> menuFor = null
+    inputsOpen -> inputsOpen = false
+    allApps -> allApps = false
+    moving != null -> moving = null
+    remotePick -> remotePick = false
+    screen == Screen.SETTINGS -> if (settings.inRows) settings.inRows = false else screen = Screen.HOME
+    screen != Screen.HOME -> screen = Screen.SETTINGS   // everything else opens from Settings
+    else -> homeTick++ // a launcher never "exits"; BACK just returns to the top
+  } }
+
   fun changeLayout(l: HomeLayout) { layout = l; prefs.sp.edit().putString("layout", l.name).apply() }
   fun changeCards(m: Map<HomeCard, CardSlot>) { cards = m; Look.saveCards(prefs, m) }
   fun changeClock(c: ClockLook) { clock = c; Look.saveClock(prefs, c) }

@@ -222,8 +222,19 @@ fun MyPhotosScreen(st: LauncherState, actions: Actions) {
   val photos = st.myPhotos
   var menuFor by remember { mutableStateOf<Photo?>(null) }
   var confirmAll by remember { mutableStateOf(false) }
-  val first = remember { FocusRequester() }
-  LaunchedEffect(Unit) { delay(50); tryFocus(first) }
+  val add = remember { FocusRequester() }; val all = remember { FocusRequester() }
+  val thumbs = remember { HashMap<String, FocusRequester>() }
+  fun thumb(p: Photo) = thumbs.getOrPut(p.file.orEmpty()) { FocusRequester() }
+  val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+  // Where the focus belongs: a button on top, or a photo and its place, so the next one takes over when it's deleted.
+  var button by remember { mutableStateOf<FocusRequester?>(null) }
+  var at by remember { mutableStateOf(photos.firstOrNull()?.file to 0) }
+  LaunchedEffect(photos, menuFor, confirmAll) {
+    if (menuFor != null || confirmAll) return@LaunchedEffect
+    val i = photos.indexOfFirst { it.file == at.first }.takeIf { it >= 0 } ?: at.second.coerceAtMost(photos.lastIndex)
+    if (i >= 0 && button == null && grid.layoutInfo.visibleItemsInfo.none { it.index == i }) grid.scrollToItem(i)
+    delay(50); tryFocus(if (photos.isEmpty()) add else button ?: thumb(photos[i]))
+  }
   Box(Modifier.fillMaxSize()) {
     Backdrop(st.backdrop)
     Column(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 44.dp)) {
@@ -232,17 +243,17 @@ fun MyPhotosScreen(st: LauncherState, actions: Actions) {
         Spacer(Modifier.width(14.dp))
         T("${photos.size}", 20.sp, color = Ink.copy(alpha = 0.6f))
         Spacer(Modifier.weight(1f))
-        Box(Modifier.width(250.dp)) { SettingRow("Add from phone", null, { st.screen = Screen.PHONE_UPLOAD }, fr = if (photos.isEmpty()) first else null) }
-        if (photos.isNotEmpty()) { Spacer(Modifier.width(10.dp)); Box(Modifier.width(200.dp)) { SettingRow("Delete all", null, { confirmAll = true }) } }
+        Box(Modifier.width(250.dp)) { SettingRow("Add from phone", null, { st.screen = Screen.PHONE_UPLOAD }, fr = add, onFocus = { button = add }) }
+        if (photos.isNotEmpty()) { Spacer(Modifier.width(10.dp)); Box(Modifier.width(200.dp)) { SettingRow("Delete all", null, { confirmAll = true }, fr = all, onFocus = { button = all }) } }
       }
       T(if (photos.isEmpty()) "No photos yet. Use \"Add from phone\" to send some." else "Select a photo and press OK to delete it.", 14.sp, Modifier.padding(top = 4.dp, bottom = 16.dp), color = Ink.copy(alpha = 0.65f))
       androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(6),
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(6), state = grid,
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(6.dp),
       ) {
         items(photos.size, key = { photos[it].file ?: it.toString() }) { i ->
-          PhotoThumb(photos[i], actions, if (i == 0) first else null) { menuFor = photos[i] }
+          PhotoThumb(photos[i], actions, thumb(photos[i]), { button = null; at = photos[i].file to i }) { menuFor = photos[i] }
         }
       }
     }
@@ -260,7 +271,7 @@ fun MyPhotosScreen(st: LauncherState, actions: Actions) {
 }
 
 @Composable
-private fun PhotoThumb(p: Photo, actions: Actions, fr: FocusRequester?, onClick: () -> Unit) {
+private fun PhotoThumb(p: Photo, actions: Actions, fr: FocusRequester, onFocus: () -> Unit, onClick: () -> Unit) {
   val img by produceState<ImageBitmap?>(null, p) { value = withContext(Dispatchers.IO) { actions.loadThumb(p) } }
   var focused by remember { mutableStateOf(false) }
   val k = animateFloatAsState(if (focused) 1f else 0f, androidx.compose.animation.core.spring(0.8f, 420f), label = "pt")
@@ -268,8 +279,8 @@ private fun PhotoThumb(p: Photo, actions: Actions, fr: FocusRequester?, onClick:
     Modifier.aspectRatio(16f / 10f)
       .zIndex(if (focused) 1f else 0f)
       .graphicsLayer { val sc = 1f + 0.08f * k.value; scaleX = sc; scaleY = sc }
-      .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
-      .onFocusChanged { focused = it.isFocused }
+      .focusRequester(fr)
+      .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
       .dpadClick(onClick, label = "Photo")
       .focusable()
       .clip(RoundedCornerShape(14.dp))
