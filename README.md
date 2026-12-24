@@ -2,7 +2,7 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
-## 4.8 (build 24)
+## 4.8 (build 25)
 
 - **Settings → System → Back up, restore & edit from phone**: scan the code to edit the note, countdown and dock on your phone. Download a backup of your settings, buttons and uploaded photos, and restore it on this TV or a new one. Your API.Bible key is never in a backup. The file does hold your ZIP code and photos, so keep it private.
 - **Sleep timer**: turns the TV off in 30, 60 or 90 minutes. Use the new Home card, a remote button or Settings → System. A reminder shows one minute before, and any button cancels it. It needs **Streaming buttons in other apps** and Android 9 or later.
