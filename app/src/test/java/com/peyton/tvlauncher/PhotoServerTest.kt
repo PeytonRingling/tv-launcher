@@ -36,6 +36,14 @@ class PhotoServerTest {
   }
   private fun waitIngest() { val end = System.currentTimeMillis() + 60_000; Thread.sleep(50); while (Ingest.busy && System.currentTimeMillis() < end) Thread.sleep(25) }
 
+  @Test fun leftoversOfACutOffUploadAreCleared() {
+    val photos = File(ctx.filesDir, "photos").apply { mkdirs() }; val thumbs = File(ctx.filesDir, "thumbs").apply { mkdirs() }; val old = System.currentTimeMillis() - 2 * 60 * 60_000L
+    fun make(d: File, name: String, stale: Boolean = true) = File(d, name).apply { writeText("x"); if (stale) setLastModified(old) }
+    val gone = listOf(make(photos, ".1_2_345.jpg.part"), make(thumbs, ".1_2_345.jpg.part"), make(ctx.cacheDir, "upload12.bin"), make(ctx.cacheDir, "restore12.bin"))
+    val kept = listOf(make(photos, "1_2_345.jpg"), make(thumbs, "1_2_345.jpg"), make(ctx.cacheDir, "other.bin"), make(photos, ".6_7_890.jpg.part", false), make(ctx.cacheDir, "upload34.bin", false))
+    MyPhotos.clean(ctx); assertTrue(gone.none { it.exists() }); assertTrue(kept.all { it.exists() }); kept.forEach { it.delete() }
+  }
+
   @Test fun uploadFlow() {
     var saved = 0; var lastBatch: Pair<String?, Int>? = null
     val srv = PhotoServer.start(ctx) { b, t -> saved++; lastBatch = b to t }!!

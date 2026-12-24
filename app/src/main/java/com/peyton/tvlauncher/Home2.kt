@@ -648,6 +648,13 @@ object Drawer {
   }
 }
 
+/** Apps installed lately that haven't been opened: easy to find for a week, then ordinary. */
+object NewApps {
+  private const val DAYS = 7
+  fun today() = java.time.LocalDate.now().toEpochDay().toInt()
+  fun current(m: Map<String, Int>, today: Int = today()) = m.filterValues { today - it in 0 until DAYS }
+}
+
 @Composable
 private fun DrawerHead(text: String) = T(text, 10.5.sp, Modifier.padding(start = 4.dp, bottom = 4.dp), weight = FontWeight.Bold, color = Ink.copy(alpha = 0.6f), spacing = 1.6.sp)
 
@@ -736,14 +743,14 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
           itemsIndexed(recent, key = { _, a -> "rec:${a.pkg}" }, contentType = { _, _ -> "tile" }) { _, app ->
             val kk = "rec:${app.pkg}"
             // Coming back up to this row also brings its title back into view.
-            AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; top[0] = true; if (grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 0) scope.launch { grid.animateScrollToItem(0) } },
+            AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; top[0] = true; if (grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 0) scope.launch { grid.animateScrollToItem(0) } }, isNew = app.pkg in st.drawerNew,
               onClick = { actions.launch(app) }, onLong = { st.menuFor = app }, canFocus = shown, snapFocus = { p.isRunning })
           }
           item(key = "h:all", span = { GridItemSpan(maxLineSpan) }, contentType = "head") { DrawerHead(if (st.drawerByUse) "MOST USED" else "A TO Z") }
         }
         itemsIndexed(apps, key = { _, a -> a.pkg }, contentType = { _, _ -> "tile" }) { i, app ->
           val kk = "all:${app.pkg}"
-          AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; top[0] = recent.isEmpty() && i < Drawer.COLUMNS },
+          AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; top[0] = recent.isEmpty() && i < Drawer.COLUMNS }, isNew = app.pkg in st.drawerNew,
             onClick = { actions.launch(app) }, onLong = { st.menuFor = app }, canFocus = shown, snapFocus = { p.isRunning })
         }
       }

@@ -279,6 +279,7 @@ class ScreensTest {
   @Test fun calendarCard() = shot41("C1_calendar", withCalendar(agenda))
   @Test fun calendarTomorrow() = shot41("C2_calendar_tomorrow", withCalendar(agenda.map { it.copy(start = it.start + 86_400_000L, end = it.end + 86_400_000L) }))
   @Test fun calendarEmpty() = shot41("C3_calendar_not_set_up", withCalendar(null))
+  @Test fun drawerNewApp() = shot41("D2_all_apps_new", state().apply { noteLaunch("com.netflix.ninja"); val all = apps; updateApps(all.filter { it.pkg != "com.tubitv" }); ctx.getSharedPreferences("launcher", 0).edit().putStringSet("seenApps", apps.map { it.pkg }.toSet()).commit(); updateApps(all) }) { it.allApps = true }
   @Test fun drawerRecentRow() = shot41("D1_all_apps_recent", state().apply { listOf("com.spotify.tv.android", "com.tubitv", "com.netflix.ninja").forEach { noteLaunch(it) }; changeDrawer(byUse = true) }) { it.allApps = true }
   /** ▲ closes All apps from the recent row only; from the app list it goes up to that row. */
   @Test fun drawerUpGoesThroughTheRecentRow() {
