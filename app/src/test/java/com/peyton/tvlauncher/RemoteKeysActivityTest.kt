@@ -218,6 +218,27 @@ class RemoteKeysActivityTest {
     assertNull(a.st.phoneUi); c.pause().stop().destroy()
   }
 
+  @Test fun alertsAreCheckedOnlyWhenDue() {
+    val alert = """{"features":[{"properties":{"event":"Tornado Warning","severity":"Extreme","status":"Actual","messageType":"Alert","ends":null,"expires":null}}]}"""
+    FakeHttp { FakeHttp.Res(200, alert) }.use { web ->
+      val before = WxAlerts.base; WxAlerts.base = web.base
+      try {
+        Prefs(ctx).weatherPlace = WeatherPlace("10001", "New York City", "NY", 40.7484, -73.9967)
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup(); val st = c.get().st
+        fun until(ok: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!ok() && System.currentTimeMillis() < end) { main.idle(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); Thread.sleep(10) }; assertTrue(ok()) }
+        fun later(ms: Long) { main.idleFor(java.time.Duration.ofMillis(ms)); repeat(30) { main.idle(); Thread.sleep(10) } }
+        until { st.alerts.size == 1 }
+        assertEquals("/alerts/active?point=40.7484,-73.9967", web.requests.single().path)
+        c.pause().stop(); later(1000); c.start().resume(); later(1000); assertEquals("not asked again on return", 1, web.requests.size)
+        web.route = { FakeHttp.Res(503, "") }; later(WxAlerts.EVERY_MS); until { web.requests.size >= 2 }
+        assertEquals("a failed check keeps the alert", 1, st.alerts.size)
+        web.route = { FakeHttp.Res(200, """{"features":[]}""") }; later(WxAlerts.RETRY_MS); until { st.alerts.isEmpty() }
+        web.route = { FakeHttp.Res(200, alert) }; st.changeAlertsOn(false); st.changeAlertsOn(true); until { st.alerts.size == 1 }
+        c.pause().stop().destroy()
+      } finally { WxAlerts.base = before }
+    }
+  }
+
   @Test fun kidsModeLocksButtonsAndSettings() {
     val a = activity(); val disney = "com.disney.disneyplus"
     a.st.bindKey(RemoteKeys.ButtonId("s333"), RemoteKeys.SETTINGS)

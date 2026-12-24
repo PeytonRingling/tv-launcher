@@ -37,10 +37,13 @@ internal class WeatherController(private val activity: MainActivity, private val
   fun startAlerts() = with(activity) {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        androidx.compose.runtime.snapshotFlow { st.place.takeIf { st.alertsOn } }.collectLatest { p ->
+        androidx.compose.runtime.snapshotFlow { st.place.takeIf { st.alertsOn } to st.alertsAsk }.collectLatest { (p, _) ->
           while (p != null) {
-            withContext(Dispatchers.IO) { WxAlerts.fetch(p) }?.let { if (st.place == p && st.alertsOn) st.alerts = it }
-            delay(WxAlerts.EVERY_MS)
+            // Coming back to Home doesn't ask again before the last answer is due.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (st.alertsAt != 0L && now - st.alertsAt < WxAlerts.EVERY_MS) { delay(WxAlerts.EVERY_MS - (now - st.alertsAt)); continue }
+            val l = withContext(Dispatchers.IO) { WxAlerts.fetch(p) }
+            if (l != null) { st.alerts = l; st.alertsAt = android.os.SystemClock.elapsedRealtime().coerceAtLeast(1) } else delay(WxAlerts.RETRY_MS)
           }
         }
       }

@@ -282,6 +282,29 @@ class ScreensTest {
   @Test fun alertAmbient() = shot41("W3_alert_ambient", state().apply { alerts = storm }) { it.ambient = true }
   @Test fun alertStyled() = shot41("W4_alert_styled", state().apply { alerts = storm; changeLayout(HomeLayout.values().last()) })
 
+  @Test fun alertFadesInAndOut() {
+    val st = state()
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }; settle()
+    fun red(n: String): Int { rule.onRoot().captureRoboImage("$out41/W5_$n.png"); val b = BitmapFactory.decodeFile("$out41/W5_$n.png"); val p = b.getPixel(b.width * 2 / 5, b.height * 23 / 540); return android.graphics.Color.red(p) - android.graphics.Color.blue(p) }
+    val none = red("none")
+    st.alerts = storm; advance(16); advance(150); val part = red("part"); advance(800); val full = red("full")
+    assertTrue("$none $part $full", part in none + 5 until full - 5)
+    st.alerts = emptyList(); advance(16); advance(100); val going = red("going"); advance(600)
+    assertTrue("$going", going in none + 5 until full - 5); assertEquals(none.toFloat(), red("gone").toFloat(), 3f)
+  }
+
+  /** The offer opens by itself: an OK meant for Home sets no timer. */
+  @Test fun sleepOfferDefaultsToNo() {
+    val st = state(); var started = 0
+    val a = object : Actions by actions { override fun startSleep(minutes: Int) { started = minutes } }
+    rule.mainClock.autoAdvance = false
+    rule.setContent { LauncherRoot(st, a) }; settle()
+    fun tap(code: Int) { for (x in 0..1) rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(x, code))); settle(1) }
+    st.sleepOffer = true; settle(2); tap(23); assertFalse(st.sleepOffer); assertEquals(0, started)
+    st.sleepOffer = true; settle(2); tap(19); tap(23); assertFalse(st.sleepOffer); assertEquals(90, started)
+  }
+
   /** Holding OK in kids mode asks for the PIN, a wrong one stays locked, and focus comes back to the app afterwards. */
   @Test fun kidsPinByRemote() {
     val st = kids().apply { startKids() }

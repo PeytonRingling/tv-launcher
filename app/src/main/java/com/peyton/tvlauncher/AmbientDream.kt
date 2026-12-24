@@ -70,7 +70,7 @@ class AmbientDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
       AmbientScreen(photos, src, weather, prefs.use24h, prefs.celsius, look.takeIf { it.inAmbient }, prefs.sp.getBoolean("enhance", false), place?.label ?: "")
       if (place != null && prefs.sp.getBoolean("wxAlerts", true)) {
         var alerts by remember { mutableStateOf(emptyList<WxAlert>()) }
-        LaunchedEffect(place) { while (true) { withContext(Dispatchers.IO) { WxAlerts.fetch(place) }?.let { alerts = it }; delay(WxAlerts.EVERY_MS) } }
+        LaunchedEffect(place) { while (true) { val l = withContext(Dispatchers.IO) { WxAlerts.fetch(place) }; if (l != null) alerts = l; delay(if (l != null) WxAlerts.EVERY_MS else WxAlerts.RETRY_MS) } }
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), androidx.compose.ui.Alignment.TopCenter) { AlertBanner(alerts, prefs.use24h, true) }
       }
       NightDim(remember { NightLook.load(prefs) })

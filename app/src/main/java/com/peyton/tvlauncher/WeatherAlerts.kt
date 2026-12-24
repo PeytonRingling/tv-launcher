@@ -1,6 +1,7 @@
 package com.peyton.tvlauncher
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,7 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +37,9 @@ data class WxAlert(val event: String, val extreme: Boolean, val ends: Long)
 /** Severe and extreme alerts from the US National Weather Service (public API, no key). */
 object WxAlerts {
   const val EVERY_MS = 5 * 60_000L
-  fun url(p: WeatherPlace) = "https://api.weather.gov/alerts/active?point=%.4f,%.4f".format(Locale.US, p.lat, p.lon)
+  const val RETRY_MS = 60_000L
+  internal var base = "https://api.weather.gov"   // replaced in tests
+  fun url(p: WeatherPlace) = "$base/alerts/active?point=" + "%.4f,%.4f".format(Locale.US, p.lat, p.lon)
 
   /** Null = couldn't be checked (keep what is shown until it ends). */
   fun fetch(p: WeatherPlace): List<WxAlert>? = try {
@@ -69,13 +75,18 @@ object WxAlerts {
 /** Slim pill at the top of Home and the ambient screen, in every layout. Not focusable. */
 @Composable
 fun AlertBanner(alerts: List<WxAlert>, h24: Boolean, visible: Boolean, modifier: Modifier = Modifier) {
-  if (alerts.isEmpty()) return
+  // Nothing to keep up to date until the first alert; after that it stays, so the last one can fade out.
+  var used by remember { mutableStateOf(false) }
+  if (alerts.isNotEmpty()) used = true
+  if (!used) return
   val now = rememberNow()
   val live = WxAlerts.current(alerts, now)
   // Keeps its last text while fading out.
   val shown = remember { arrayOfNulls<Pair<String, Boolean>>(1) }
   if (live.isNotEmpty()) shown[0] = WxAlerts.label(live, now, h24) to live.first().extreme
-  AnimatedVisibility(visible && live.isNotEmpty(), modifier, enter = fadeIn(tween(600)), exit = fadeOut(tween(250))) {
+  val shows = remember { MutableTransitionState(false) }   // starts hidden: a new alert fades in
+  shows.targetState = visible && live.isNotEmpty()
+  AnimatedVisibility(shows, modifier, enter = fadeIn(tween(600)), exit = fadeOut(tween(250))) {
     val (text, extreme) = shown[0] ?: return@AnimatedVisibility
     Row(Modifier.padding(top = 10.dp).widthIn(max = 560.dp).clip(RoundedCornerShape(50)).background(if (extreme) Color(0xFFB3261E) else Color(0xFF9A5B00)).padding(horizontal = 16.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically) {
