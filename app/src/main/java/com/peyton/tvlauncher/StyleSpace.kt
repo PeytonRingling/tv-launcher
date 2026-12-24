@@ -14,6 +14,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -28,12 +30,13 @@ import kotlin.math.sin
 // ================================================================ 5) Space: the clock is the sun, apps orbit it
 
 private const val PLANET_PX = 176
+private const val GLOW_R = 100f
 
 /** Each app pre-rendered once as a lit sphere (its tile wrapped in a disc, terminator shading, rim light). */
 private object Planets {
-  private val cache = HashMap<String, ImageBitmap>()
-  fun of(item: StyleItem): ImageBitmap = synchronized(cache) {
-    cache.getOrPut(item.key + (item.app?.tile?.hashCode() ?: 0)) {
+  private val cache = ArtCache()
+  fun of(item: StyleItem): ImageBitmap =
+    cache.get(item.key, item.app?.tile) {
       val s = PLANET_PX; val b = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888)
       val c = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
       val clip = android.graphics.Path().apply { addCircle(s / 2f, s / 2f, s / 2f - 1f, android.graphics.Path.Direction.CW) }
@@ -58,7 +61,6 @@ private object Planets {
       c.drawCircle(s / 2f, s / 2f, s / 2f - 2f, p)
       b.asImageBitmap()
     }
-  }
 }
 
 @Composable
@@ -80,6 +82,7 @@ fun SpaceHome(env: HomeEnv) {
       val layers = listOf(110 to 0.4f, 60 to 0.8f, 26 to 1.5f)
       val xs = layers.mapIndexed { li, (c, _) -> FloatArray(c) { hash01(it, 30 + li) } }
       val ys = layers.mapIndexed { li, (c, _) -> FloatArray(c) { hash01(it, 40 + li) } }
+      val rate = layers.mapIndexed { li, (c, _) -> FloatArray(c) { 0.8f + hash01(it, 50 + li) * 2.2f } }
       val neb1 = Brush.radialGradient(listOf(Color(0x332A3BFF), Color(0x142A3BFF), Color.Transparent), Offset(size.width * 0.18f, size.height * 0.3f), size.width * 0.45f)
       val neb2 = Brush.radialGradient(listOf(Color(0x2EC23BFF), Color(0x10C23BFF), Color.Transparent), Offset(size.width * 0.86f, size.height * 0.75f), size.width * 0.4f)
       onDrawBehind {
@@ -88,11 +91,11 @@ fun SpaceHome(env: HomeEnv) {
         val warp = maxOf(1f - StyleDecel.transform(fx.enter.value.coerceIn(0f, 1f)), StyleAccel.transform(fx.launch.value))
         val cx = size.width / 2; val cy = size.height * 0.46f
         layers.forEachIndexed { li, (count, depth) ->
-          val x0 = xs[li]; val y0 = ys[li]
+          val x0 = xs[li]; val y0 = ys[li]; val w0 = rate[li]
           for (i in 0 until count) {
             var x = (x0[i] + tt * 0.004f * depth - rot * 0.06f * depth) % 1f; if (x < 0) x += 1f
             val px = x * size.width; val py = y0[i] * size.height
-            val tw = 0.55f + 0.45f * sin(tt * (0.8f + hash01(i, 50 + li) * 2.2f) + i * 1.7f)
+            val tw = 0.55f + 0.45f * sin(tt * w0[i] + i * 1.7f)
             val r = (0.5f + depth * 0.55f).dp.toPx()
             if (warp > 0.02f) {
               val dx = px - cx; val dy = py - cy
@@ -117,6 +120,8 @@ fun SpaceHome(env: HomeEnv) {
       val streak = Brush.horizontalGradient(listOf(Color.Transparent, Color(0x2EFFD9A0), Color.Transparent), startX = cx - size.width * 0.3f, endX = cx + size.width * 0.3f)
       val ringBack = Stroke(1.2.dp.toPx()); val trail = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
       val order = IntArray(n); val depth = FloatArray(n); val px = FloatArray(n); val py = FloatArray(n); val pr = FloatArray(n)
+      // unit-size focus glows, moved and scaled into place (a gradient built per frame would mean a new shader every frame)
+      val glows = items.map { Brush.radialGradient(listOf(lighten(it.tint, 0.4f).copy(alpha = 0.45f), Color.Transparent), Offset.Zero, GLOW_R) }
       val planetBase = 30.dp.toPx(); val planetFocus = 22.dp.toPx()
       onDrawBehind {
         val e = StyleDecel.transform((fx.enter.value / 0.8f).coerceIn(0f, 1f))
@@ -139,7 +144,7 @@ fun SpaceHome(env: HomeEnv) {
               alpha = (abs(sweep) / 70f * 0.55f).coerceIn(0f, 0.55f), style = trail)
           }
           val k = drv.k(i)
-          if (k > 0.01f) drawCircle(Brush.radialGradient(listOf(lighten(items[i].tint, 0.4f).copy(alpha = 0.45f * k), Color.Transparent), Offset(px[i], py[i]), r * 1.9f), r * 1.9f, Offset(px[i], py[i]))
+          if (k > 0.01f) translate(px[i], py[i]) { scale(r * 1.9f / GLOW_R, Offset.Zero) { drawCircle(glows[i], GLOW_R, Offset.Zero, alpha = k) } }
           // the focus ring goes round the planet: its far half behind the sphere, its near half in front
           val ringTL = Offset(px[i] - r * 1.45f, py[i] - r * 0.38f); val ringSz = Size(r * 2.9f, r * 0.76f)
           if (k > 0.01f) drawArc(Color.White, 180f, 180f, false, ringTL, ringSz, alpha = 0.4f * k, style = ringBack)
@@ -163,7 +168,7 @@ fun SpaceHome(env: HomeEnv) {
         for (j in 0 until n) { val i = order[j]; if (depth[i] >= 0f) planet(i) }
         // launch: the front planet rushes at the camera and fills the view with its light
         val l = fx.launch.value; val li = fx.launching
-        if (l > 0f && li >= 0) {
+        if (l > 0f && li in 0 until n) {
           val ll = StyleAccel.transform(l); val r = pr[li] + (size.maxDimension) * ll
           drawCircle(lighten(items[li].tint, 0.25f), r, Offset(px[li], py[li]), alpha = (l * 1.6f).coerceAtMost(1f))
           drawRect(Color.White, alpha = ((l - 0.65f) / 0.35f).coerceIn(0f, 1f))

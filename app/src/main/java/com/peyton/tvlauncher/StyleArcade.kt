@@ -55,7 +55,8 @@ fun ArcadeHome(env: HomeEnv) {
   var lastKey by remember { mutableLongStateOf(0L) }
   var attract by remember { mutableStateOf(false) }
   LaunchedEffect(lastKey, env.interactive) { attract = false; if (env.interactive) { delay(ATTRACT_AFTER_MS); attract = true } }
-  val attractK by animateFloatAsState(if (attract) 1f else 0f, androidx.compose.animation.core.tween(600), label = "attract")
+  val attractK = animateFloatAsState(if (attract) 1f else 0f, androidx.compose.animation.core.tween(600), label = "attract")   // read in layers only: the fade never recomposes the rack
+  val attractShown by remember { derivedStateOf { attractK.value > 0.001f } }
   val rows = (n + cols - 1) / cols
   val rowScroll by animateFloatAsState((drv.focused / cols - 1).coerceIn(0, (rows - 2).coerceAtLeast(0)).toFloat(), StyleSpring, label = "rs")
 
@@ -79,7 +80,8 @@ fun ArcadeHome(env: HomeEnv) {
         }
       }
     })
-    // ---------------- marquee with chasing bulbs
+    // ---------------- marquee with chasing bulbs (redrawn once per bulb step, not on every ambient tick)
+    val chaseStep = remember { derivedStateOf { (t.value * (if (attract) 16f else 7f)).toInt() } }
     Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp).size(860.dp, 100.dp).drawWithCache {
       val glow = Baked.get("bulb-glow", 48, 48) { x, y ->
         val d = kotlin.math.hypot(x - 23.5f, y - 23.5f) / 24f; val a = (1f - d).coerceIn(0f, 1f); Baked.argb(a * a * 0.9f, 1f, 0.92f, 0.66f)
@@ -95,7 +97,7 @@ fun ArcadeHome(env: HomeEnv) {
       onDrawBehind {
         drawRoundRect(back, cornerRadius = CornerRadius(14.dp.toPx())); drawRoundRect(sheen, cornerRadius = CornerRadius(14.dp.toPx()))
         drawRoundRect(Color(0xFF1A0F2B), cornerRadius = CornerRadius(14.dp.toPx()), style = Stroke(4.dp.toPx()))
-        val chase = (t.value * (if (attract) 16f else 7f)).toInt()
+        val chase = chaseStep.value
         for ((i, p) in pts.withIndex()) {
           val lit = (i + chase) % 3 == 0
           if (lit) drawImage(glow, dstOffset = androidx.compose.ui.unit.IntOffset((p.x - g).toInt(), (p.y - g).toInt()), dstSize = androidx.compose.ui.unit.IntSize((2 * g).toInt(), (2 * g).toInt()))
@@ -154,7 +156,7 @@ fun ArcadeHome(env: HomeEnv) {
     }
     // ---------------- attract mode
     // (starts under the marquee, so its fast light chase stays bright during attract)
-    if (attractK > 0.001f) Box(Modifier.fillMaxSize().padding(top = 116.dp).graphicsLayer { alpha = attractK }.background(Color(0xAA05030A)).drawBehind {
+    if (attractShown) Box(Modifier.fillMaxSize().padding(top = 116.dp).graphicsLayer { alpha = attractK.value }.background(Color(0xAA05030A)).drawBehind {
       val px = 6.dp.toPx(); val sw = Sprite[0].length * px
       val x = ((t.value * 120.dp.toPx()) % (size.width + sw)) - sw; val y = size.height * 0.62f + kotlin.math.sin(t.value * 4f) * 8.dp.toPx()
       for ((ry, row) in Sprite.withIndex()) for ((rx, ch) in row.withIndex()) if (ch == 'X')
@@ -169,7 +171,7 @@ fun ArcadeHome(env: HomeEnv) {
     // ---------------- launch: LOADING bar; return: PLAYER 1 READY
     if (fx.launching >= 0) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((fx.launch.value - 0.25f) / 0.2f).coerceIn(0f, 1f) }.background(Color(0xFF05030A)), Alignment.Center) {
       if (!fx.returning) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PixelText("LOADING ${items[fx.launching].label.uppercase()}", 16.sp, Color.White)
+        PixelText("LOADING ${items.getOrNull(fx.launching)?.label?.uppercase() ?: ""}", 16.sp, Color.White)
         Box(Modifier.padding(top = 16.dp).size(360.dp, 22.dp).background(Color(0xFF1A0F2B)).drawBehind {
           val p = ((fx.launch.value - 0.35f) / 0.6f).coerceIn(0f, 1f); val seg = size.width / 18f
           for (s in 0 until (p * 18).toInt()) drawRect(ArcCyan, Offset(s * seg + 2f, 3f), Size(seg - 4f, size.height - 6f))
@@ -193,7 +195,7 @@ private fun PixelText(s: String, size: androidx.compose.ui.unit.TextUnit, color:
 }
 
 @Composable
-private fun Cartridge(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusDriver, fx: StyleFx, nav: StyleNav, t: State<Float>, attractK: Float) {
+private fun Cartridge(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusDriver, fx: StyleFx, nav: StyleNav, t: State<Float>, attractK: State<Float>) {
   val item = items[i]
   Box(Modifier.size(CartW, CartH)
     .graphicsLayer {
@@ -203,8 +205,9 @@ private fun Cartridge(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusDr
       val drop = 1f - (1f - e) * (1f - e)
       val bounce = kotlin.math.sin(e * Math.PI * 2.5).toFloat() * (1f - e) * 10.dp.toPx()
       val l = if (fx.launching == i) fx.launch.value else 0f
+      val sway = attractK.value   // the ambient clock is only read (and the cart only re-placed every tick) while it sways
       translationY = -30.dp.toPx() * k + (1f - drop) * -90.dp.toPx() + bounce - 60.dp.toPx() * StyleDecel.transform((l / 0.3f).coerceIn(0f, 1f)) +
-        attractK * kotlin.math.sin(t.value * 4f + i * 0.7f) * 6.dp.toPx()
+        (if (sway > 0f) sway * kotlin.math.sin(t.value * 4f + i * 0.7f) * 6.dp.toPx() else 0f)
       val s = 1f + 0.06f * k; scaleX = s; scaleY = s
       rotationX = -8f * k; cameraDistance = 12f * density
       alpha = drop
@@ -234,7 +237,8 @@ private fun Cartridge(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusDr
       val stripes = Path().apply { for (s in 0 until 6) { val x = s * size.width * 0.34f - size.width * 0.3f
         moveTo(x, size.height); lineTo(x + size.width * 0.14f, size.height); lineTo(x + size.width * 0.14f + size.height * 0.6f, 0f); lineTo(x + size.height * 0.6f, 0f); close() } }
       val gloss = Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color.Transparent), endY = size.height * 0.4f)
-      onDrawBehind { drawRect(Brush.verticalGradient(listOf(a, b))); drawPath(stripes, c, alpha = 0.35f); drawRect(gloss) }
+      val label = Brush.verticalGradient(listOf(a, b))
+      onDrawBehind { drawRect(label); drawPath(stripes, c, alpha = 0.35f); drawRect(gloss) }
     }, Alignment.Center) {
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ItemArt(item, Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)))

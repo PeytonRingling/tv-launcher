@@ -12,20 +12,28 @@ import kotlinx.coroutines.flow.collectLatest
 
 internal class WeatherController(private val activity: MainActivity, private val st: LauncherState) {
   fun start() = with(activity) {
-    // Weather: refresh every 30 min while visible.
+    // Weather: refresh about every 25 min while visible.
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         // Restarts immediately when the ZIP changes; nothing to fetch until one is set.
         androidx.compose.runtime.snapshotFlow { st.place }.collectLatest { p ->
+          var retry = RETRY_MS
           while (p != null) {
-            val stale = st.weather?.let { System.currentTimeMillis() - it.fetchedAt > 25 * 60_000 } ?: true
-            if (stale) withContext(Dispatchers.IO) { WeatherApi.fetchJson(p) }?.let { if (st.place == p) st.setWeatherJson(it) }
-            delay(30 * 60_000L)
+            var wait = WeatherApi.freshFor(st.weather?.fetchedAt)
+            if (wait == 0L) {
+              withContext(Dispatchers.IO) { WeatherApi.fetchJson(p) }?.let { if (st.place == p) st.setWeatherJson(it) }
+              wait = WeatherApi.freshFor(st.weather?.fetchedAt)
+              // Offline (typical right after the TV wakes up, before Wi-Fi is back): try again soon, then back off.
+              if (wait == 0L) { wait = retry; retry = (retry * 2).coerceAtMost(15 * 60_000L) } else retry = RETRY_MS
+            }
+            delay(wait.coerceAtLeast(1000L))
           }
         }
       }
     }
   }
+
+  private companion object { const val RETRY_MS = 30_000L }
 
   fun cancel() {
     zipJob?.cancel()

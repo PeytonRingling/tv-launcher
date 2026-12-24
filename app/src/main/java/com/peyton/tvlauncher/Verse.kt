@@ -257,14 +257,18 @@ object VerseSync {
   /**
    * One pass: purge, then fetch every needed day (day's reference, then spares if it's too long or missing; if nothing
    * fits, the shortest is kept and the card shrinks its type). Stops at the first key/limit/network error.
+   * [active] turning false (key removed or replaced) stops the pass without storing or deleting anything more.
    * Returns null on success or the error. On 401/403 every cached verse is deleted (access ended).
    */
-  fun run(store: VerseStore, cred: VerseCred, today: LocalDate, now: Long = System.currentTimeMillis()): VerseStatus? {
+  fun run(store: VerseStore, cred: VerseCred, today: LocalDate, now: Long = System.currentTimeMillis(), active: () -> Boolean = { true }): VerseStatus? {
     store.purge(today, now)
     for (d in needed(store, today, now)) {
       var best: VerseFetch.Ok? = null; var bestId = ""
       for (id in VerseRefs.candidates(d)) {
-        when (val r = VerseApi.fetch(cred, id)) {
+        if (!active()) return null
+        val r = VerseApi.fetch(cred, id)
+        if (!active()) return null
+        when (r) {
           is VerseFetch.Ok -> {
             if (VerseText.fits(r.text, r.reference)) { best = r; bestId = id; break }
             if (best == null || r.text.length < best.text.length) { best = r; bestId = id }

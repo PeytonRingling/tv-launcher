@@ -198,11 +198,12 @@ private fun DateCard(width: Dp) {
 
 @Composable
 private fun RecentCard(st: LauncherState, actions: Actions, canFocus: Boolean, width: Dp) {
-  val byPkg = remember(st.apps) { st.apps.associateBy { it.pkg } }
+  val apps = if (st.appsLoaded) st.apps else st.dockSnapshot
+  val byPkg = remember(apps) { apps.associateBy { it.pkg } }
   val list = remember(st.recents, byPkg, st.hidden) { st.recents.mapNotNull { byPkg[it] }.filter { it.pkg !in st.hidden }.take(3) }
   Column(Modifier.cardSize(width).frosted(CardShape).padding(horizontal = 9.dp, vertical = 13.dp)) {
     CardTitle(if (st.usageAccess) "RECENTLY WATCHED" else "RECENT", Modifier.padding(start = 9.dp))
-    if (list.isEmpty()) T("Apps you open show up here.", 12.sp, Modifier.padding(start = 9.dp, bottom = 4.dp), color = Ink.copy(alpha = 0.8f), shadow = TextShadow, maxLines = 2)
+    if (list.isEmpty() && st.appsLoaded) T("Apps you open show up here.", 12.sp, Modifier.padding(start = 9.dp, bottom = 4.dp), color = Ink.copy(alpha = 0.8f), shadow = TextShadow, maxLines = 2)
     list.forEachIndexed { i, app ->
       InputRow("", app.label, if (i == 0) "Last opened" else "Recent", canFocus, { actions.launch(app) }) { UniformIcon(app, 28.dp) }
     }
@@ -263,16 +264,16 @@ private fun ToggleButton(icon: ImageVector, label: String, canFocus: Boolean, on
 @Composable
 private fun CountdownCard(c: Countdown, width: Dp) {
   val now = rememberNow()
-  val today = remember(now / 3_600_000) { LocalDate.now() }
+  val today = remember(now / 60_000) { LocalDate.now() }
   val left = c.daysLeft(today); val next = c.next(today)
   Column(Modifier.cardSize(width).frosted(CardShape).padding(horizontal = 18.dp, vertical = 14.dp)) {
     CardTitle("COUNTDOWN")
     if (left == null || next == null) { T("Set a date in Settings → Home cards.", 13.sp, color = Ink.copy(alpha = 0.85f), shadow = TextShadow, maxLines = 2); return@Column }
     Row(verticalAlignment = Alignment.Bottom) {
-      T(when (left) { 0L -> "Today"; 1L -> "1"; else -> "$left" }, 44.sp, weight = FontWeight.Light, spacing = (-1.5).sp, shadow = TextShadow)
-      if (left > 0) T(if (left == 1L) "day" else "days", 15.sp, Modifier.padding(start = 6.dp, bottom = 9.dp), weight = FontWeight.SemiBold, shadow = TextShadow)
+      T(if (left == 0L) "Today" else "${kotlin.math.abs(left)}", 44.sp, weight = FontWeight.Light, spacing = (-1.5).sp, shadow = TextShadow)
+      if (left != 0L) T(if (kotlin.math.abs(left) == 1L) "day" else "days", 15.sp, Modifier.padding(start = 6.dp, bottom = 9.dp), weight = FontWeight.SemiBold, shadow = TextShadow)
     }
-    T(if (left == 0L) c.title.ifBlank { "It's the day!" } else "until ${c.title.ifBlank { "the big day" }}", 13.5.sp, weight = FontWeight.SemiBold, shadow = TextShadow, maxLines = 2)
+    T(if (left == 0L) c.title.ifBlank { "It's the day!" } else "${if (left > 0) "until" else "since"} ${c.title.ifBlank { "the big day" }}", 13.5.sp, weight = FontWeight.SemiBold, shadow = TextShadow, maxLines = 2)
     T("${next.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)}, ${next.month.getDisplayName(TextStyle.SHORT, Locale.US)} ${next.dayOfMonth}${if (next.year != today.year) ", ${next.year}" else ""}",
       11.5.sp, Modifier.padding(top = 2.dp), weight = FontWeight.Medium, color = Ink.copy(alpha = 0.78f), shadow = TextShadow)
   }

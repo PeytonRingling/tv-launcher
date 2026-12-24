@@ -569,6 +569,12 @@ class ScreensTest {
   @Test fun s10() = shot("../sizes/S10_verse_date", sides(webShort, HomeCard.DATE, false))
   @Test fun s11() = shot("../sizes/S11_verse_note", sides(webShort, HomeCard.NOTE))
   @Test fun s12() = shot("../sizes/S12_verse_countdown", sides(webShort, HomeCard.COUNTDOWN))
+  @Test fun countdownPastOneOffCountsDaysSince() {
+    val d = java.time.LocalDate.now().minusDays(3)
+    shot("../sizes/S17_countdown_past", sides(webShort, HomeCard.COUNTDOWN).apply { countdown = Countdown("Beach trip", d.monthValue, d.dayOfMonth, d.year, false) })
+    assertEquals(1, rule.onAllNodesWithText("since Beach trip").fetchSemanticsNodes().size)
+    assertEquals(0, rule.onAllNodesWithText("-3").fetchSemanticsNodes().size)
+  }
   @Test fun s13() = shot("../sizes/S13_verse_toggles", sides(webShort, HomeCard.TOGGLES))
   @Test fun s14() = shot("../sizes/S14_cinematic_verse_weather", sides(webLong, HomeCard.WEATHER, wall = "coast")) { it.changeLayout(HomeLayout.CINEMATIC) }
   @Test fun s16() = shot("../sizes/S16_two_cards_per_side_natural_heights", sides(webShort, HomeCard.WEATHER, false)) {

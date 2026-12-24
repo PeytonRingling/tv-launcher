@@ -17,6 +17,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -46,19 +47,24 @@ class AmbientDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
     window?.decorView?.let { it.setViewTreeLifecycleOwner(this); it.setViewTreeSavedStateRegistryOwner(this) }
     view.setContent {
       val place = remember { prefs.weatherPlace }
-      var weather by remember { mutableStateOf(if (prefs.showWeather && place != null) WeatherApi.parse(prefs.weatherJson) else null) }
+      var weather by remember { mutableStateOf(if (prefs.showWeather && place != null) WeatherApi.parse(prefs.weatherJson, prefs.weatherAt) else null) }
       var photos by remember { mutableStateOf(listOf<Photo>()) }
       LaunchedEffect(Unit) {
         photos = withContext(Dispatchers.IO) { Photos.forAmbient(prefs.ambientSource, MyPhotos.list(this@AmbientDream), Photos.builtins(this@AmbientDream)) }
-        if (prefs.showWeather && place != null) withContext(Dispatchers.IO) { WeatherApi.fetchJson(place) }?.let { j ->
-          WeatherApi.parse(j)?.let { weather = it; prefs.weatherJson = j }
+      }
+      if (prefs.showWeather && place != null) LaunchedEffect(place) {
+        while (true) {   // the screensaver can run for hours: keep the forecast current
+          if (WeatherApi.freshFor(weather?.fetchedAt) == 0L) withContext(Dispatchers.IO) { WeatherApi.fetchJson(place) }?.let { j ->
+            WeatherApi.parse(j)?.let { weather = it; prefs.weatherJson = j }
+          }
+          delay(WeatherApi.freshFor(weather?.fetchedAt).coerceAtLeast(2 * 60_000L))
         }
       }
       val src = remember { object : AmbientSource {
         override fun photoMeta(p: Photo) = PhotoMetaStore.get(this@AmbientDream, p)
         override fun loadCover(p: Photo, w: Int, h: Int) = Photos.decodeCover(this@AmbientDream, p, w, h)
       } }
-      val look = Look.clock(prefs)
+      val look = remember { Look.clock(prefs) }
       AmbientScreen(photos, src, weather, prefs.use24h, prefs.celsius, look.takeIf { it.inAmbient }, prefs.sp.getBoolean("enhance", false), place?.label ?: "")
     }
     setContentView(view)

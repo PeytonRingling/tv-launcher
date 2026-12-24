@@ -29,7 +29,7 @@ internal class DailyPhoto(private val activity: MainActivity, private val st: La
           if (p.file != null) MyPhotos.thumbOf(activity, p).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
             ?: Photos.decodeCover(activity, p, 480, 300)
           else Photos.decodeCover(activity, p, 480, 300)
-        }?.asImageBitmap()
+        }?.also { it.prepareToDraw() }?.asImageBitmap()
       }
       if (img != null) { st.photoOfDay = img; podDay = day }
     }

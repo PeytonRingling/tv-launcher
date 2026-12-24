@@ -88,9 +88,14 @@ class GlassBg(val img: ImageBitmap?, val screen: androidx.compose.ui.unit.IntSiz
               val previewOrigin: State<Offset>? = null, val previewScale: Float = 1f) {
   fun toScreen(o: Offset): Offset = previewOrigin?.let { (o - it.value) / previewScale } ?: o
   fun toScreen(r: androidx.compose.ui.geometry.Rect) = if (previewOrigin == null) r else androidx.compose.ui.geometry.Rect(toScreen(r.topLeft), r.size / previewScale)
-  val lum: FloatArray? by lazy { img?.let { lumGrid(it) } }
+  val lum: FloatArray? by lazy { img?.let { cachedLum(it) } }
   companion object {
     const val GW = 48; const val GH = 27
+    /** Every crossfade makes two of these for the same wallpaper, and reading its pixels back isn't free: keep the last grid. */
+    private var lumOf: java.lang.ref.WeakReference<ImageBitmap>? = null
+    private var lumLast: FloatArray? = null
+    @Synchronized private fun cachedLum(img: ImageBitmap): FloatArray =
+      lumLast?.takeIf { lumOf?.get() === img } ?: lumGrid(img).also { lumLast = it; lumOf = java.lang.ref.WeakReference(img) }
     fun lumGrid(img: ImageBitmap): FloatArray {
       val pm = img.toPixelMap(); val out = FloatArray(GW * GH)
       for (gy in 0 until GH) for (gx in 0 until GW) {
