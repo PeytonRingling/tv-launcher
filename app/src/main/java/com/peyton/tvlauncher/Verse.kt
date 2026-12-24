@@ -107,9 +107,7 @@ object VerseApi {
 
   /** GET with the key header. Never logs; the key goes only to [apiBase]. code -1 = network error. */
   private fun get(url: String, key: String): Resp = try {
-    val c = Net.open(Net.Service.VERSE, url).apply { instanceFollowRedirects = false }   // a redirect would take the key along
-    c.connectTimeout = 10_000; c.readTimeout = 15_000
-    c.setRequestProperty("api-key", key); c.setRequestProperty("Accept", "application/json"); c.setRequestProperty("User-Agent", "TvLauncher/1.0")
+    val c = Net.open(Net.Service.VERSE, url, 10_000, 15_000, mapOf("api-key" to key, "Accept" to "application/json", "User-Agent" to "TvLauncher/1.0"))
     try {
       val code = c.responseCode
       Resp(code, if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else "")
@@ -176,7 +174,6 @@ object VerseApi {
   /** Manual FUMS report (anonymous random device/session ids). Blocking, best effort. */
   fun reportFums(token: String, deviceId: String, sessionId: String): Boolean = try {
     val c = Net.open(Net.Service.VERSE, fumsUrl(token, deviceId, sessionId))
-    c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "TvLauncher/1.0")
     try { c.responseCode in 200..299 } finally { c.disconnect() }
   } catch (_: IOException) { false }
 }

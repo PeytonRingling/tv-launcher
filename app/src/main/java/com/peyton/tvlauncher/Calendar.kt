@@ -244,10 +244,10 @@ object CalendarFeed {
   class Bad(message: String) : IOException(message)
   /** Blocking. [Bad] messages are safe to show; nothing here ever contains the link. */
   fun fetch(link: String, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<CalEvent> {
-    val c = try { Net.open(Net.Service.CALENDAR, link) } catch (e: Net.Off) { throw Bad(e.message!!) } catch (_: Exception) { throw Bad("That calendar link isn't valid.") }
-    c.connectTimeout = 8000; c.readTimeout = 15_000; c.setRequestProperty("User-Agent", "TvLauncher/1.0"); c.setRequestProperty("Accept", "text/calendar, */*")
+    val c = try { Net.open(Net.Service.CALENDAR, link, readMs = 15_000, headers = mapOf("Accept" to "text/calendar, */*", "User-Agent" to "TvLauncher/1.0")) }
+      catch (e: Net.Off) { throw Bad(e.message!!) } catch (_: Exception) { throw Bad("The TV couldn't reach that calendar. Check the link and the TV's internet.") }
     try {
-      val code = try { c.responseCode } catch (_: Exception) { throw Bad("The TV couldn't reach that calendar. Check the link and the TV's internet.") }
+      val code = c.responseCode
       if (code != 200) throw Bad(if (code == 401 || code == 403 || code == 404) "That calendar link was refused ($code). Copy the private iCal link again." else "The calendar's server answered with an error ($code). Try again later.")
       return try { Ics.read(limited(c.inputStream), today, today.plusDays(AHEAD_DAYS), zone) }
         catch (_: Exception) { throw Bad("That link didn't open as a calendar. Use the private iCal link, which usually ends in .ics.") }

@@ -32,7 +32,8 @@ interface PhoneHooks {
 }
 
 /** Live info for the "Set up from phone" screen. */
-data class PhoneUi(val url: String? = null, val pin: String = "", val message: String = "Waiting for your phone.", val ok: Boolean = false, val error: String? = null)
+data class PhoneUi(val url: String? = null, val pin: String = "", val message: String = "Waiting for your phone.", val ok: Boolean = false, val error: String? = null,
+  /** What the QR code holds: [url] plus the [Seal] code. */ val qr: String? = null)
 
 /** Look and behaviour settings the phone page can change: each is a plain list of choices. */
 object PhoneOptions {
@@ -116,7 +117,7 @@ fun PhoneSettingsScreen(st: LauncherState, actions: Actions) {
   val p = st.phoneUi ?: PhoneUi()
   val done = remember { FocusRequester() }
   LaunchedEffect(Unit) { delay(50); tryFocus(done) }
-  val qr = remember(p.url) { p.url?.let { PhotoServer.qr(it, 480).asImageBitmap() } }
+  val qr = remember(p.qr ?: p.url) { (p.qr ?: p.url)?.let { PhotoServer.qr(it, 480).asImageBitmap() } }
   Box(Modifier.fillMaxSize()) {
     Backdrop(st.backdrop)
     Row(Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 36.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +129,7 @@ fun PhoneSettingsScreen(st: LauncherState, actions: Actions) {
         Step("3", "Change the look, note, countdown and dock, or back up.")
         Spacer(Modifier.height(14.dp))
         if (p.url != null) {
-          T("Or open in a browser", 13.sp, color = Ink.copy(alpha = 0.65f), weight = FontWeight.SemiBold, spacing = 1.sp)
+          T("Or open in a browser (not encrypted)", 13.sp, color = Ink.copy(alpha = 0.65f), weight = FontWeight.SemiBold, spacing = 1.sp)
           Spacer(Modifier.height(4.dp))
           T(p.url, 24.sp, weight = FontWeight.Medium)
           Spacer(Modifier.height(4.dp))
@@ -164,7 +165,7 @@ label.c{display:flex;gap:10px;align-items:center;font-size:16px;margin:2px 0 4px
 <div class=card><h2>Note</h2><input class=t id=note maxlength=140 placeholder="A short message for the home screen">
 <h2>Countdown</h2><input class=t id=title maxlength=40 placeholder="Event"><input class=t id=date type=date><label class=c><input type=checkbox id=yearly> Repeats every year</label></div>
 <div class=card><h2>Dock</h2><div id=dock></div><select id=add></select></div>
-<details class=card><summary>Calendar</summary><p id=cs></p><input class=t id=cal type=url inputmode=url autocomplete=off autocapitalize=off spellcheck=false placeholder="https://…/basic.ics"><label class=c id=cr><input type=checkbox id=cx> Remove the calendars on this TV</label>
+<details class=card><summary>Calendar</summary><p id=cs></p><input class=t id=cal type=url inputmode=url autocomplete=off autocapitalize=off spellcheck=false placeholder="https://…/basic.ics"><p id=sf></p><label class=c id=cr><input type=checkbox id=cx> Remove the calendars on this TV</label>
 <p>Google: open Calendar on a computer, then Settings, your calendar, Secret address in iCal format. iCloud and Outlook: publish the calendar and copy its link. Anyone with the link can read that calendar, so the TV keeps it private and leaves it out of backups.</p></details>
 <div id=opts></div>
 <div class=card><button class=btn id=save disabled>Save to TV</button><div class=ph id=ph>Loading…</div></div>
@@ -172,7 +173,7 @@ label.c{display:flex;gap:10px;align-items:center;font-size:16px;margin:2px 0 4px
 <a class=btn id=bk href="/{{PIN}}/backup" download>Download backup</a><label class="btn alt" for=f>Restore a backup</label><input id=f type=file accept=".zip,application/zip">
 <div class=bar><i id=b></i></div><div class=ph id=rs></div></div>
 <details class=card><summary>Diagnostics</summary><p>Speed and storage details from this TV. Nothing is sent anywhere.</p><pre id=diag></pre></details></div>
-<script>
+<script>${Seal.JS}
 const PIN='{{PIN}}',el=i=>document.getElementById(i);let dock=[],apps=[],max=24;
 function show(i,t,c){el(i).textContent=t;el(i).className='ph'+(c?' '+c:'');}
 function btn(t,name,off,fn){const x=document.createElement('button');x.textContent=t;x.setAttribute('aria-label',name);x.disabled=off;x.onclick=fn;return x;}
@@ -189,7 +190,7 @@ async function load(){try{const s=await(await fetch('/'+PIN+'/state',{cache:'no-
   ['note','title','date'].forEach(k=>el(k).value=s[k]);el('yearly').checked=s.yearly;draw();opts(s.options);el('cal').value='';el('cx').checked=false;el('cr').style.display=s.calendar?'':'none';el('cs').textContent=s.calendar?'A calendar is connected. Paste another link to add it.':'Paste a private calendar link to show your next events on Home.';el('diag').textContent=s.diag||'';el('save').disabled=false;show('ph','');}
   catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}}
 el('save').onclick=async()=>{el('save').disabled=true;show('ph','Saving…');
-  try{const r=await fetch('/'+PIN+'/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:el('note').value,title:el('title').value,date:el('date').value,yearly:el('yearly').checked,dock:dock.map(a=>a.pkg),options:picked(),calendar:el('cal').value,calendarClear:el('cx').checked})});
+  try{const r=await fetch('/'+PIN+'/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:el('note').value,title:el('title').value,date:el('date').value,yearly:el('yearly').checked,dock:dock.map(a=>a.pkg),options:picked(),calendar:seal('calendar',el('cal').value.trim()),calendarClear:el('cx').checked})});
     const j=await r.json();if(j.ok)await load();show('ph',j.message,j.ok?'ok':'err');}catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}
   el('save').disabled=false;};
 el('f').onchange=()=>{const file=el('f').files[0];el('f').value='';if(!file)return;
@@ -198,5 +199,6 @@ el('f').onchange=()=>{const file=el('f').files[0];el('f').value='';if(!file)retu
   x.upload.onprogress=e=>{if(e.lengthComputable){el('b').style.width=Math.round(e.loaded/e.total*100)+'%';show('rs','Sending '+Math.round(e.loaded/e.total*100)+'%…');}};
   x.onload=()=>{try{const j=JSON.parse(x.responseText);show('rs',j.message,j.ok?'ok':'err');if(j.ok)load();}catch(e){show('rs','Unexpected reply from the TV.','err');}};
   x.onerror=()=>show('rs','The connection was lost. Keep the TV on this screen and try again.','err');show('rs','Sending…');x.send(file);};
+el('sf').textContent=SAFE;if(!SK)el('sf').className='err';
 load();
 </script></body></html>"""

@@ -2,6 +2,11 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.2 (build 29)
+
+- **Encrypted from your phone**: scan the code on the TV and your API.Bible key and calendar links are encrypted before they cross your Wi-Fi. If you type the address instead, the page warns you that they aren't. Other settings, photos and backups are still sent unencrypted inside your home network.
+- A server can no longer redirect a request to one that isn't allowed. Update downloads may only go to GitHub's own file servers.
+
 ## 5.1 (build 28)
 
 - **Settings → System → Privacy** lists every service the launcher contacts, what each one gets and when it was last used. Turn off one service, or all internet use at once. The switches stop the requests themselves, and restoring a backup never turns them back on.
@@ -96,8 +101,9 @@ There is no account, analytics, ads or crash reporting. The launcher only contac
 | Verse of the day | rest.api.bible, fums.api.bible | Your API key, and an anonymous report each time a verse is shown, which API.Bible requires | Remove the key |
 | Calendar | The host in your link | The link itself. Events are only read | Remove the calendar |
 | Update check, once a day | api.github.com | Nothing about you or the TV | Settings → System → Check for updates once a day |
+| Update download, when you ask for it | github.com and its githubusercontent.com file servers | Nothing about you or the TV | Don't use Update launcher |
 
-Everything else stays on the TV: apps, usage counts, kids mode, notes, photos, calendar events and Diagnostics. Your phone talks to the TV directly over your home network. That page needs the code on the TV and runs only while its screen is open.
+Everything else stays on the TV: apps, usage counts, kids mode, notes, photos, calendar events and Diagnostics. Your phone talks to the TV directly over your home network. Your API.Bible key and calendar links are encrypted on the way if you scan the code; everything else on that page isn't. That page needs the code on the TV and runs only while its screen is open.
 
 ## 1. Install TV Launcher on Hisense Google TV
 

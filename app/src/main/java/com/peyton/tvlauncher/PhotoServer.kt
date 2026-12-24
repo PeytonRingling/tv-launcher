@@ -41,6 +41,10 @@ class PhotoServer private constructor(
 ) : NanoHTTPD(port) {
   private val badPins = java.util.concurrent.atomic.AtomicInteger(0)
   private val lock = Any()
+  private val seal = Seal()
+  /** Goes after '#' in the QR code, never in the printed address: see [Seal]. */
+  val sealCode get() = seal.code
+  private val unsealed = "That didn't arrive safely. Scan the code on the TV again."
 
   override fun serve(s: IHTTPSession): Response = try { route(s) } catch (e: Throwable) { unread(text(Response.Status.INTERNAL_ERROR, "Error: ${e.javaClass.simpleName}")) }
 
@@ -150,6 +154,8 @@ class PhotoServer private constructor(
     val buf = ByteArray(len); var read = 0
     while (read < len) { val n = s.inputStream.read(buf, read, len - read); if (n < 0) break; read += n }
     val o = try { org.json.JSONObject(String(buf, 0, read, Charsets.UTF_8)) } catch (_: org.json.JSONException) { return json(err("Nothing was saved. Reload the page and try again.")) }
+    val link = o.optString("calendar")
+    if (Seal.isSealed(link)) o.put("calendar", seal.open("calendar", link) ?: return json(err(unsealed)))
     h.save(o)?.let { return json(err(it)) }
     h.onProgress("Saved from your phone.", true)
     return json("{\"ok\":true,\"message\":\"Saved. It's on the TV now.\"}")
@@ -201,8 +207,9 @@ class PhotoServer private constructor(
     try {
       val buf = ByteArray(len); var read = 0; val inp = s.inputStream
       while (read < len) { val n = inp.read(buf, read, len - read); if (n < 0) break; read += n }
-      val key = String(buf, 0, read, Charsets.UTF_8).trim()
+      val sent = String(buf, 0, read, Charsets.UTF_8).trim()
       buf.fill(0)
+      val key = if (Seal.isSealed(sent)) seal.open("key", sent) ?: return json(err(unsealed)) else sent
       val (ok, msg) = h.onKey(key)
       return json("{\"ok\":$ok,\"message\":${q(msg)}}")
     } finally { synchronized(lock) { receiving = false } }
@@ -298,15 +305,16 @@ input.key{width:100%;font-size:17px;padding:14px;border-radius:14px;border:1px s
 .ph{font-size:15px;margin-top:12px;color:#f4f5fa}.ph.err{color:#ffb4a8}.ph.ok{color:#7be0a0}</style></head>
 <body><div class=w><h1>API.Bible key</h1><p>Paste the API key from your app on <b>api.bible</b> (free Starter plan, with the NIV added). The TV checks it once, then keeps it only on the TV. It isn't shown again or sent anywhere except API.Bible.</p>
 <div class=card><input class=key id=k type=password autocomplete=off autocapitalize=off autocorrect=off spellcheck=false placeholder="API key">
-<button class=btn id=s>Save to TV</button><div class=ph id=ph>Waiting for a key.</div></div></div>
+<button class=btn id=s>Save to TV</button><div class=ph id=ph></div></div></div>
 <script>
-const PIN='{{PIN}}',k=document.getElementById('k'),s=document.getElementById('s'),ph=document.getElementById('ph');
+const PIN='{{PIN}}',k=document.getElementById('k'),s=document.getElementById('s'),ph=document.getElementById('ph');${Seal.JS}
 function show(t,cls){ph.textContent=t;ph.className='ph'+(cls?' '+cls:'');}
 s.onclick=async()=>{const v=k.value.trim();if(!v){show('Paste the key first.','err');return;}
   s.disabled=true;show('Checking with API.Bible…');
-  try{const r=await fetch('/'+PIN+'/key',{method:'POST',headers:{'Content-Type':'text/plain'},body:v});const j=await r.json();show(j.message,j.ok?'ok':'err');if(j.ok)k.value='';}
+  try{const r=await fetch('/'+PIN+'/key',{method:'POST',headers:{'Content-Type':'text/plain'},body:seal('key',v)});const j=await r.json();show(j.message,j.ok?'ok':'err');if(j.ok)k.value='';}
   catch(e){show('Couldn\'t reach the TV. Same Wi-Fi?','err');}
   s.disabled=false;};
+show(SAFE,SK?'':'err');
 </script></body></html>"""
 
     private const val PIN_PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>TV Launcher</title><style>$CSS</style></head>

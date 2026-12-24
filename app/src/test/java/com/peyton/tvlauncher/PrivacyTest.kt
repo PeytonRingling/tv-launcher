@@ -28,8 +28,27 @@ class PrivacyTest {
       Net.Service.VERSE to "https://rest.api.bible.example.com/", Net.Service.CALENDAR to "http://example.com/a.ics", Net.Service.UPDATES to "https://example.com/x.apk"))
       assertThrows("$s $url", IOException::class.java) { Net.open(s, url) }
     assertTrue(Net.Service.values().all { Net.lastUsed(it) == null })
-    Net.open(Net.Service.WEATHER, "https://api.open-meteo.com/v1").disconnect(); Net.open(Net.Service.CALENDAR, "https://example.com/a.ics").disconnect()   // opened, not connected
+    Net.check(Net.Service.WEATHER, "https://api.open-meteo.com/v1"); Net.check(Net.Service.CALENDAR, "https://example.com/a.ics")
+    FakeHttp().use { Net.open(Net.Service.WEATHER, it.base).disconnect() }
     assertNotNull(Net.lastUsed(Net.Service.WEATHER)); assertNull(Net.lastUsed(Net.Service.ALERTS))
+  }
+
+  @Test fun redirectsAreCheckedToo() {
+    Prefs(ctx)
+    val gh = java.net.URL("https://github.com/a"); val cdn = "https://release-assets.githubusercontent.com/x.apk"
+    Net.check(Net.Service.UPDATES, cdn, gh)
+    for ((s, url) in listOf(Net.Service.UPDATES to "https://example.com/x.apk", Net.Service.UPDATES to "https://githubusercontent.com.example.com/x", Net.Service.UPDATES to cdn.replace("https", "http"),
+      Net.Service.WEATHER to "https://example.com/", Net.Service.WEATHER to cdn, Net.Service.CALENDAR to "http://example.com/a.ics", Net.Service.CALENDAR to "http://127.0.0.1:8765/"))
+      assertThrows("$s $url", IOException::class.java) { Net.check(s, url, gh) }
+    assertThrows("only as a redirect", IOException::class.java) { Net.check(Net.Service.UPDATES, cdn) }
+    FakeHttp().use { h ->
+      h.route = { r -> when (r.path) { "/a" -> FakeHttp.Res(302, "", "/b"); "/b" -> FakeHttp.Res(200, "ok"); "/out" -> FakeHttp.Res(302, "", "https://example.com/"); else -> FakeHttp.Res(301, "", "/loop") } }
+      val c = Net.open(Net.Service.WEATHER, "${h.base}/a", headers = mapOf("Accept" to "x/y")); assertEquals("ok", c.inputStream.bufferedReader().readText())
+      assertEquals("x/y", h.requests.last().headers["accept"])
+      assertThrows(IOException::class.java) { Net.open(Net.Service.WEATHER, "${h.base}/out") }
+      h.requests.clear(); assertThrows(IOException::class.java) { Net.open(Net.Service.WEATHER, "${h.base}/loop") }; assertEquals(6, h.requests.size)
+      h.requests.clear(); assertEquals(302, Net.open(Net.Service.VERSE, "${h.base}/a", headers = mapOf("api-key" to "k")).responseCode); assertEquals(1, h.requests.size)
+    }
   }
 
   @Test fun theMainSwitchStopsEveryRequest() = FakeHttp().use { h ->

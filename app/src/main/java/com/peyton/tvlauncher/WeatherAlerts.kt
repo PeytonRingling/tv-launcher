@@ -41,9 +41,7 @@ object WxAlerts {
 
   /** Null = couldn't be checked (keep what is shown until it ends). */
   fun fetch(p: WeatherPlace): List<WxAlert>? = try {
-    val c = Net.open(Net.Service.ALERTS, url(p))
-    c.connectTimeout = 8000; c.readTimeout = 8000
-    c.setRequestProperty("User-Agent", "TvLauncher/1.0"); c.setRequestProperty("Accept", "application/geo+json")
+    val c = Net.open(Net.Service.ALERTS, url(p), headers = mapOf("Accept" to "application/geo+json", "User-Agent" to "TvLauncher/1.0"))
     try { if (c.responseCode == 200) parse(c.inputStream.bufferedReader().readText()) else null } finally { c.disconnect() }
   } catch (_: Exception) { null }
 

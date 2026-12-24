@@ -802,7 +802,7 @@ class MainActivity : ComponentActivity(), Actions {
         when {
           srv == null -> it.copy(url = null, serverError = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
           ip == null -> { srv.stop(); keyServer = null; it.copy(url = null, serverError = "The TV isn't connected to a network.") }
-          else -> it.copy(url = "http://$ip:${srv.listeningPort}/${srv.pin}", pin = srv.pin, serverError = null)
+          else -> it.copy(url = "http://$ip:${srv.listeningPort}/${srv.pin}", qr = "http://$ip:${srv.listeningPort}/${srv.pin}#${srv.sealCode}", pin = srv.pin, serverError = null)
         }
       }
     }
@@ -870,7 +870,7 @@ class MainActivity : ComponentActivity(), Actions {
       st.phoneUi = when {
         srv == null -> PhoneUi(error = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
         ip == null -> { srv.stop(); PhoneUi(error = "The TV isn't connected to a network.") }
-        else -> { phoneServer = srv; PhoneUi("http://$ip:${srv.listeningPort}/${srv.pin}", srv.pin) }
+        else -> { phoneServer = srv; PhoneUi("http://$ip:${srv.listeningPort}/${srv.pin}", srv.pin, qr = "http://$ip:${srv.listeningPort}/${srv.pin}#${srv.sealCode}") }
       }
     }
   }
