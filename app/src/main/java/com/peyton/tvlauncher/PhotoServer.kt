@@ -37,7 +37,7 @@ interface KeyHooks {
 class PhotoServer private constructor(
   private val ctx: Context, port: Int, val pin: String,
   private val onSaved: (batch: String?, total: Int) -> Unit, private val update: UpdateHooks? = null,
-  private val keyHooks: KeyHooks? = null,
+  private val keyHooks: KeyHooks? = null, private val phone: PhoneHooks? = null,
 ) : NanoHTTPD(port) {
   private val badPins = java.util.concurrent.atomic.AtomicInteger(0)
   private val lock = Any()
@@ -58,6 +58,14 @@ class PhotoServer private constructor(
     if (keyHooks != null) return when {
       parts.size == 1 && s.method == Method.GET -> html(KEY_PAGE.replace("{{PIN}}", pin))
       parts.getOrNull(1) == "key" && s.method == Method.POST -> receiveKey(s, keyHooks)
+      else -> unread(text(Response.Status.NOT_FOUND, "Not found"))
+    }
+    if (phone != null) return when {
+      parts.size == 1 && s.method == Method.GET -> html(PHONE_PAGE.replace("{{PIN}}", pin))
+      parts.getOrNull(1) == "state" && s.method == Method.GET -> json(phone.state())
+      parts.getOrNull(1) == "backup" && s.method == Method.GET -> backup()
+      parts.getOrNull(1) == "save" && s.method == Method.POST -> savePhone(s, phone)
+      parts.getOrNull(1) == "restore" && s.method == Method.POST -> restore(s, phone)
       else -> unread(text(Response.Status.NOT_FOUND, "Not found"))
     }
     if (update != null) return when {
@@ -121,6 +129,64 @@ class PhotoServer private constructor(
     } finally { synchronized(lock) { receiving = false } }
   }
 
+  /** Streams the backup while it is being written, so hundreds of photos never sit in memory or in a temp file. */
+  private fun backup(): Response {
+    val failed = java.util.concurrent.atomic.AtomicBoolean()
+    // A failure must break the download: a cleanly ended half file would look like a good backup.
+    val inp = object : java.io.PipedInputStream(256 * 1024) {
+      override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, len).also { if (it < 0 && failed.get()) throw java.io.IOException("backup failed") }
+    }
+    val out = java.io.PipedOutputStream(inp)
+    val sp = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    kotlin.concurrent.thread(name = "backup") { try { Backup.write(ctx, sp, out) } catch (e: Exception) { failed.set(true); android.util.Log.w("PhotoServer", "backup", e) } finally { runCatching { out.close() } } }
+    return newChunkedResponse(Response.Status.OK, "application/zip", inp).apply {
+      addHeader("Content-Disposition", "attachment; filename=\"tv-launcher-backup-${java.time.LocalDate.now()}.zip\""); addHeader("Cache-Control", "no-store"); closeConnection(true)
+    }
+  }
+
+  private fun savePhone(s: IHTTPSession, h: PhoneHooks): Response {
+    val len = s.headers["content-length"]?.toIntOrNull() ?: 0
+    if (len <= 0 || len > 64 * 1024) return unread(json(err("Nothing was saved. Reload the page and try again.")))
+    val buf = ByteArray(len); var read = 0
+    while (read < len) { val n = s.inputStream.read(buf, read, len - read); if (n < 0) break; read += n }
+    val o = try { org.json.JSONObject(String(buf, 0, read, Charsets.UTF_8)) } catch (_: org.json.JSONException) { return json(err("Nothing was saved. Reload the page and try again.")) }
+    h.save(o)?.let { return json(err(it)) }
+    h.onProgress("Saved from your phone.", true)
+    return json("{\"ok\":true,\"message\":\"Saved. It's on the TV now.\"}")
+  }
+
+  private fun restore(s: IHTTPSession, h: PhoneHooks): Response {
+    val len = s.headers["content-length"]?.toLongOrNull() ?: return unread(json(err("The upload had no size. Try again.")))
+    if (len <= 0 || len > 4L * 1024 * 1024 * 1024) return unread(json(err("That file is too large to be a backup.")))
+    synchronized(lock) { if (receiving) return unread(json(err("Another restore is already running."))); receiving = true }
+    val body = Limited(s.inputStream, len)
+    try {
+      h.onProgress("Restoring your backup…", false)
+      val r = Backup.read(ctx, body, h::restoreSettings) { n -> h.onProgress("Restoring your backup… $n photo${if (n == 1) "" else "s"}", false) }
+      val msg = "Settings restored" + (if (r.photos > 0) ", with ${r.photos} photo${if (r.photos == 1) "" else "s"}" else "") + "." +
+        (if (r.failed > 0) " ${r.failed} photo${if (r.failed == 1) "" else "s"} couldn't be saved: ${r.photoError}" else "")
+      h.onProgress(msg, true)
+      return json("{\"ok\":true,\"message\":${q(msg)}}").also { body.drain(Long.MAX_VALUE) }
+    } catch (e: java.io.IOException) {
+      val msg = if (e is java.util.zip.ZipException || e is java.io.EOFException || e.message == null) "The backup is damaged or didn't arrive completely. Try again." else e.message!!
+      h.onProgress(msg, false)
+      body.drain(32L * 1024 * 1024)   // let the phone finish sending, or it reports a lost connection instead of the reason
+      return unread(json(err(msg)))
+    } finally { synchronized(lock) { receiving = false } }
+  }
+
+  /** The request body only: reading past it would block until the socket times out. */
+  private class Limited(private val i: java.io.InputStream, private var left: Long) : java.io.InputStream() {
+    override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 0xFF }
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+      if (len == 0) return 0
+      if (left <= 0) return -1
+      val n = i.read(b, off, minOf(len.toLong(), left).toInt()); if (n > 0) left -= n
+      return n
+    }
+    fun drain(max: Long) { val b = ByteArray(64 * 1024); var n = 0L; try { while (n < max) { val r = read(b, 0, b.size); if (r < 0) return; n += r } } catch (_: java.io.IOException) {} }
+  }
+
   private var keyTries = 0
 
   /** Reads the pasted key (tiny text body, never stored by the server, never echoed back) and hands it to the TV. */
@@ -158,10 +224,12 @@ class PhotoServer private constructor(
     fun startUpdate(ctx: Context, hooks: UpdateHooks): PhotoServer? = startInternal(ctx, { _, _ -> }, hooks)
     fun startKey(ctx: Context, hooks: KeyHooks): PhotoServer? = startInternal(ctx, { _, _ -> }, null, hooks)
 
-    private fun startInternal(ctx: Context, onSaved: (String?, Int) -> Unit, hooks: UpdateHooks?, keyHooks: KeyHooks? = null): PhotoServer? {
+    fun startPhone(ctx: Context, hooks: PhoneHooks): PhotoServer? = startInternal(ctx, { _, _ -> }, null, null, hooks)
+
+    private fun startInternal(ctx: Context, onSaved: (String?, Int) -> Unit, hooks: UpdateHooks?, keyHooks: KeyHooks? = null, phone: PhoneHooks? = null): PhotoServer? {
       val pin = (SecureRandom().nextInt(900_000) + 100_000).toString()
       for (port in 8765..8775) {
-        try { return PhotoServer(ctx.applicationContext, port, pin, onSaved, hooks, keyHooks).also { it.start(SOCKET_READ_TIMEOUT, true) } } catch (_: Exception) {}
+        try { return PhotoServer(ctx.applicationContext, port, pin, onSaved, hooks, keyHooks, phone).also { it.start(SOCKET_READ_TIMEOUT, true) } } catch (_: Exception) {}
       }
       return null
     }
@@ -189,7 +257,7 @@ class PhotoServer private constructor(
       return Bitmap.createBitmap(pixels, px, px, Bitmap.Config.ARGB_8888)
     }
 
-    private const val CSS = """
+    internal const val CSS = """
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Roboto,sans-serif;background:#0b0d14;color:#f4f5fa;min-height:100vh;
 background-image:radial-gradient(circle at 20% 0%,#2a3a6b 0,transparent 55%),radial-gradient(circle at 100% 100%,#3b2a55 0,transparent 50%)}
 .w{max-width:560px;margin:0 auto;padding:28px 20px 60px}h1{font-weight:300;font-size:30px;margin:8px 0 4px}p{color:#b9bdd0;line-height:1.45;margin:6px 0 18px}

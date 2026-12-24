@@ -24,7 +24,7 @@ fun RemoteKeysScreen(st: LauncherState) {
   DisposableEffect(Unit) { onDispose { st.remotePick = false; st.lastKey = null; st.testedBrands = emptySet() } }
   val last = st.lastKey; val bind = st.lastBindable
   fun appLabel(t: String) = when (t) {
-    RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"
+    RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"; RemoteKeys.SLEEP -> "Sleep timer"
     else -> st.apps.firstOrNull { it.pkg == t }?.label ?: "$t (not installed)"
   }
   Box(Modifier.fillMaxSize()) {
@@ -72,6 +72,7 @@ fun RemoteKeysScreen(st: LauncherState) {
           SettingRow("Reset", null, { st.bindGesture(id, gesture, null); st.remotePick = false }, fr = first)
           SettingRow("TV inputs / HDMI", null, { st.bindGesture(id, gesture, RemoteKeys.INPUTS); st.remotePick = false })
           SettingRow("All apps", null, { st.bindGesture(id, gesture, RemoteKeys.ALL_APPS); st.remotePick = false })
+          SettingRow("Sleep timer", null, { st.bindGesture(id, gesture, RemoteKeys.SLEEP); st.remotePick = false })
           SettingRow("Android TV settings", null, { st.bindGesture(id, gesture, RemoteKeys.SETTINGS); st.remotePick = false })
           st.visibleApps.sortedBy { it.label.lowercase() }.forEach { a -> SettingRow(a.label, null, { st.bindGesture(id, gesture, a.pkg); st.remotePick = false }) }
         } else {
@@ -84,7 +85,7 @@ fun RemoteKeysScreen(st: LauncherState) {
             val id = RemoteKeys.ButtonId.of(bind.code, bind.scan)!!
             SettingRow("Double press", st.doubleKeys[id]?.let { appLabel(it) } ?: "Off", { gesture = "Double press"; st.remotePick = true })
             SettingRow("Hold", st.holdKeys[id]?.let { appLabel(it) } ?: "Off", { gesture = "Hold"; st.remotePick = true })
-            T("Extra gestures apply on the launcher and delay single presses.", 13.sp, maxLines = 2)
+            T("Double press and hold make this button's single press a little slower.", 13.sp, maxLines = 2)
           }
           val flip = { st.changeAppKeysOn(!st.appKeysOn) }
           SettingRow("Built-in app buttons", if (st.appKeysOn) "On" else "Off", flip, flip, flip)

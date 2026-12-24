@@ -356,7 +356,7 @@ object Photos {
 
 // ---------------------------------------------------------------- UI state
 
-enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH }
+enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH, PHONE_SETTINGS }
 
 enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
@@ -397,6 +397,7 @@ class LauncherState(private val prefs: Prefs) {
   /** Bumped on every foreground session; the card re-reports FUMS for the verse it shows. */
   var verseSession by mutableIntStateOf(0)
   var keyUi by mutableStateOf<KeyUi?>(null)
+  var phoneUi by mutableStateOf<PhoneUi?>(null)
   /** ZIP picker status: null = idle, "…" while looking up, otherwise an error to show (the old place is kept). */
   var zipStatus by mutableStateOf<String?>(null)
   var photos by mutableStateOf(listOf<Photo>())
@@ -543,6 +544,16 @@ class LauncherState(private val prefs: Prefs) {
   fun changeCelsius(v: Boolean) { celsius = v; prefs.celsius = v }
   fun changeShowWeather(v: Boolean) { showWeather = v; prefs.showWeather = v }
   fun setWeatherJson(json: String) { WeatherApi.parse(json)?.let { weather = it; prefs.weatherJson = json } }
+  /** A backup was restored into the prefs: show it everywhere without restarting. */
+  fun reload() {
+    val n = LauncherState(prefs)
+    favorites = n.favorites; hidden = n.hidden; place = n.place; weather = n.weather; verseNotice = n.verseNotice
+    ambientSource = n.ambientSource; wallpaperChoice = n.wallpaperChoice; idleMinutes = n.idleMinutes
+    use24h = n.use24h; celsius = n.celsius; showWeather = n.showWeather
+    layout = n.layout; cards = n.cards; clock = n.clock; countdown = n.countdown; note = n.note; autoEnhance = n.autoEnhance
+    appKeysOn = n.appKeysOn; appKeys = n.appKeys; doubleKeys = n.doubleKeys; holdKeys = n.holdKeys
+  }
+
   /** New location: persist it and drop the old forecast so the cards never show one place's weather under another's name. */
   fun changePlace(p: WeatherPlace) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null }
 }
@@ -557,6 +568,10 @@ object MyPhotos {
   const val MAX_PHOTOS = 400
   private fun dir(ctx: Context) = java.io.File(ctx.filesDir, "photos").apply { mkdirs() }
   private fun thumbs(ctx: Context) = java.io.File(ctx.filesDir, "thumbs").apply { mkdirs() }
+
+  /** Names given by [store]; a restored backup may only bring back files with such names. */
+  val NAME = Regex("\\d{1,16}_\\d{1,4}_\\d{1,4}\\.jpg")
+  fun has(ctx: Context, name: String) = java.io.File(dir(ctx), name).exists()
 
   fun list(ctx: Context): List<Photo> =
     (dir(ctx).listFiles { f -> f.name.endsWith(".jpg") } ?: emptyArray()).sortedByDescending { it.name }.map { Photo(file = it.absolutePath) }
@@ -578,13 +593,13 @@ object MyPhotos {
    * Anything else (HEIC, PNG, huge or rotated originals) is decoded, downscaled and re-encoded once.
    * Thumbnails and face/quality analysis happen afterwards on the background [Ingest] worker.
    */
-  fun store(ctx: Context, src: java.io.File): Stored {
+  fun store(ctx: Context, src: java.io.File, keepName: String? = null): Stored {
     val d = dir(ctx)
     synchronized(slots) { if (slots.get() < 0) slots.set(d.list()?.size ?: 0); if (slots.get() >= MAX_PHOTOS) return Stored(null, "The TV already has $MAX_PHOTOS photos. Delete some first."); slots.incrementAndGet() }
     var ok = false; var tmp: java.io.File? = null
     try {
       if (ctx.filesDir.usableSpace < 300L * 1024 * 1024) return Stored(null, "The TV is low on storage.")
-      val name = "${System.currentTimeMillis()}_${seq.incrementAndGet() % 1000}_${(100..999).random()}.jpg"
+      val name = keepName ?: "${System.currentTimeMillis()}_${seq.incrementAndGet() % 1000}_${(100..999).random()}.jpg"
       val out = java.io.File(d, name); tmp = java.io.File(d, ".$name.part")
       val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(src.path, o)
       val upright = try { android.media.ExifInterface(src.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) <= 1 } catch (_: Exception) { true }

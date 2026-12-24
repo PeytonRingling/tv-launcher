@@ -26,7 +26,11 @@ internal class ShortcutGestures(private val open: (String) -> Unit) {
 
   fun handle(event: KeyEvent, st: LauncherState, installed: (String) -> Boolean = { pkg ->
     (if (st.appsLoaded) st.apps else st.dockSnapshot).any { it.pkg == pkg }
-  }): Boolean {
+  }): Boolean = handle(event, { st.doubleKeys[it] }, { st.holdKeys[it] }) {
+    RemoteKeys.target(event.keyCode, event.scanCode, st.appKeys, st.appKeysOn, installed)
+  }
+
+  fun handle(event: KeyEvent, doubleOf: (RemoteKeys.ButtonId) -> String?, holdOf: (RemoteKeys.ButtonId) -> String?, singleOf: () -> String?): Boolean {
     val code = event.keyCode
     if (RemoteKeys.isReserved(code)) return false
     val id = RemoteKeys.ButtonId.of(code, event.scanCode) ?: return false
@@ -50,10 +54,10 @@ internal class ShortcutGestures(private val open: (String) -> Unit) {
       open(old.double)
       return true
     }
-    val double = st.doubleKeys[id]
-    val hold = st.holdKeys[id]
+    val double = doubleOf(id)
+    val hold = holdOf(id)
     if (double == null && hold == null) return false
-    val single = RemoteKeys.target(code, event.scanCode, st.appKeys, st.appKeysOn, installed)
+    val single = singleOf()
     val press = Press(single, double, hold)
     presses[id] = press
     if (hold != null) handler.postDelayed({
@@ -66,20 +70,38 @@ internal class ShortcutGestures(private val open: (String) -> Unit) {
   }
 }
 
-/** Opens the app for a button pressed outside the launcher (another app or the screensaver is in front). */
+/** What a button does outside the launcher (another app or the screensaver is in front). */
 internal object StreamingButtons {
-  fun intentFor(ctx: Context, code: Int, scan: Int): Intent? {
-    val prefs = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
-    val user = RemoteKeys.parse(prefs.getString("appKeys", null))
-    if (!RemoteKeys.worksOutsideHome(code, scan, user)) return null
-    // Match Home when a custom app was removed. Launcher-only actions still pass through.
-    var resolved: Intent? = null
-    val target = RemoteKeys.target(code, scan, user, prefs.getBoolean("appKeysOn", true)) { pkg ->
-      resolved = Apps.intentFor(ctx, pkg)
-      resolved != null
-    } ?: return null
-    return if (target.startsWith("@") || target == ctx.packageName) null else resolved
+  class Buttons(sp: android.content.SharedPreferences) {
+    val single = RemoteKeys.parse(sp.getString("appKeys", null))
+    val double = RemoteKeys.parse(sp.getString("doubleKeys", null))
+    val hold = RemoteKeys.parse(sp.getString("holdKeys", null))
+    val builtIn = sp.getBoolean("appKeysOn", true)
+    val all get() = single + double + hold
   }
+  /** Null for the keys that always stay with the app in front (navigation, volume, power, voice): the common case, kept cheap. */
+  fun buttons(ctx: Context, code: Int, scan: Int): Buttons? {
+    if (RemoteKeys.isReserved(code)) return null
+    return Buttons(ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)).takeIf { RemoteKeys.worksOutsideHome(code, scan, it.all) }
+  }
+  /** What a normal press opens. Matches Home when a custom app was removed. */
+  fun single(ctx: Context, b: Buttons, code: Int, scan: Int): String? =
+    RemoteKeys.target(code, scan, b.single, b.builtIn) { Apps.canOpen(ctx, it) }?.takeIf { it != ctx.packageName }
+
+  /** Opens an app, Android settings, or the launcher's own All apps / inputs menu. */
+  fun open(ctx: Context, target: String): Boolean {
+    val intent = when (target) {
+      RemoteKeys.SLEEP -> { android.widget.Toast.makeText(ctx, SleepTimer.cycle(), android.widget.Toast.LENGTH_LONG).show(); return true }
+      RemoteKeys.SETTINGS -> Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      RemoteKeys.ALL_APPS, RemoteKeys.INPUTS -> Intent(ACTION_MENU).setClass(ctx, MainActivity::class.java).putExtra(EXTRA_MENU, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      else -> Apps.intentFor(ctx, target) ?: return false
+    }
+    return runCatching { ctx.startActivity(intent) }.isSuccess
+  }
+  const val ACTION_MENU = "com.peyton.tvlauncher.MENU"
+  const val EXTRA_MENU = "menu"
+  /** The menu another part of the launcher asked for; anything else (the activity is exported) is ignored. */
+  fun menuOf(i: Intent?): String? = if (i?.action != ACTION_MENU) null else i.getStringExtra(EXTRA_MENU)?.takeIf { it == RemoteKeys.ALL_APPS || it == RemoteKeys.INPUTS }
 
   /** Is the optional service switched on in Android's Accessibility settings? */
   fun serviceOn(ctx: Context): Boolean {
@@ -95,22 +117,35 @@ class RemoteShortcutService : AccessibilityService() {
   companion object { @Volatile var launcherActive = false }
   private val consumed = mutableSetOf<RemoteKeys.ButtonId>()
 
-  override fun onKeyEvent(event: KeyEvent) = routeButton(event)
+  private val gestures = ShortcutGestures { StreamingButtons.open(this, it) }
+
+  override fun onServiceConnected() { super.onServiceConnected(); SleepTimer.attach(this) }
+  override fun onUnbind(intent: Intent?): Boolean { stopped(); return super.onUnbind(intent) }
+  override fun onDestroy() { stopped(); super.onDestroy() }
+  private fun stopped() { gestures.cancel(); consumed.clear(); SleepTimer.detach(this) }
+
+  override fun onKeyEvent(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) SleepTimer.onButton()
+    return routeButton(event)
+  }
 
   internal fun routeButton(event: KeyEvent): Boolean {
+    if (RemoteKeys.isReserved(event.keyCode)) return false
     val id = RemoteKeys.ButtonId.of(event.keyCode, event.scanCode) ?: return false
-    if (event.action == KeyEvent.ACTION_UP) return consumed.remove(id)
+    if (event.action == KeyEvent.ACTION_UP) return consumed.remove(id) || gestures.handle(event, { null }, { null }) { null }
     if (event.action != KeyEvent.ACTION_DOWN) return false
-    if (event.repeatCount > 0) return id in consumed
+    if (event.repeatCount > 0) return id in consumed || gestures.handle(event, { null }, { null }) { null }
     consumed.remove(id)
     // The screensaver opens the app itself: a press consumed here would never wake it.
     if (launcherActive || AmbientDream.showing) return false
-    val intent = StreamingButtons.intentFor(this, event.keyCode, event.scanCode) ?: return false
-    if (runCatching { startActivity(intent) }.isFailure) return false
+    val b = StreamingButtons.buttons(this, event.keyCode, event.scanCode) ?: return false
+    if (gestures.handle(event, { b.double[it] }, { b.hold[it] }) { StreamingButtons.single(this, b, event.keyCode, event.scanCode) }) return true
+    val target = StreamingButtons.single(this, b, event.keyCode, event.scanCode) ?: return false
+    if (!StreamingButtons.open(this, target)) return false
     consumed.add(id)
     return true
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-  override fun onInterrupt() { consumed.clear() }
+  override fun onInterrupt() { consumed.clear(); gestures.cancel() }
 }

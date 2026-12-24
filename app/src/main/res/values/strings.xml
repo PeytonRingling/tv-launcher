@@ -1,6 +1,6 @@
 <resources>
   <string name="app_name">TV Launcher</string>
   <string name="dream_name">TV Launcher Ambient</string>
-  <string name="remote_description">Open streaming apps with supported branded buttons outside TV Launcher. Android allows key filtering. No screen content is read and no keys are saved. Turn off if navigation or volume repeats change.</string>
+  <string name="remote_description">Open streaming apps with supported branded buttons outside TV Launcher, and turn the TV off with the sleep timer. Android allows key filtering. No screen content is read and no keys are saved. Turn off if navigation or volume repeats change.</string>
   <string name="remote_service">TV Launcher streaming buttons</string>
 </resources>

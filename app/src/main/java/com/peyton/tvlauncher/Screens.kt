@@ -68,6 +68,11 @@ interface Actions : AmbientSource {
   /** Same LAN server in "API.Bible key" mode; runs only while that screen is open. */
   fun startKeyServer() {}
   fun stopKeyServer() {}
+  /** Same LAN server in "Set up from phone" mode; runs only while that screen is open. */
+  fun startPhoneServer() {}
+  fun stopPhoneServer() {}
+  /** Off → 30 → 60 → 90 minutes → off. */
+  fun sleepTimer() {}
   /** Forgets the key and deletes every cached verse. */
   fun removeVerseKey() {}
   /** FUMS report for a verse that is on screen (deduplicated per foreground session). */
@@ -93,6 +98,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) {
       Screen.WEATHER_ZIP -> ZipScreen(st, actions)
       Screen.VERSE_KEY -> VerseKeyScreen(st, actions)
       Screen.HEALTH -> HealthScreen(st)
+      Screen.PHONE_SETTINGS -> PhoneSettingsScreen(st, actions)
       Screen.REMOTE_KEYS -> RemoteKeysScreen(st)
     }
     val a by animateFloatAsState(if (st.ambient) 1f else 0f, tween(if (st.ambient) 1600 else 350), label = "amb")
@@ -191,8 +197,11 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         SettingRow("Built-in app buttons", if (st.appKeysOn) "On" else "Off", flipKeys, flipKeys, flipKeys)
         SettingRow("Remote key test", if (st.appKeys.isEmpty()) "Set up buttons" else "${st.appKeys.size} set up", { st.screen = Screen.REMOTE_KEYS })
         SettingRow("Streaming buttons in other apps", if (st.streamService) "On" else "Off", { actions.remoteSettings() })
-        T("Optional • Opens Accessibility settings. TV Launcher streaming buttons opens your apps from inside other apps. Turn off if volume or navigation repeats change.", 13.sp, maxLines = 3)
+        T("Optional • Opens Accessibility settings. TV Launcher streaming buttons opens your apps from inside other apps and runs the sleep timer. Turn off if volume or navigation repeats change.", 13.sp, maxLines = 3)
         Section("System")
+        SettingRow("Back up, restore & edit from phone", "Scan QR", { st.screen = Screen.PHONE_SETTINGS })
+        val sleepLeft = remember(rememberNow() / 5_000, SleepTimer.deadline) { SleepTimer.minutesLeft() }
+        SettingRow("Sleep timer", if (!st.streamService) "Needs streaming buttons service" else if (sleepLeft == 0) "Off" else "$sleepLeft min left", { actions.sleepTimer() })
         SettingRow("Diagnostics", "Performance & storage", { st.screen = Screen.HEALTH })
         val ghNew = st.gh.release?.takeIf { st.gh.phase == GhPhase.AVAILABLE }
         SettingRow("Update launcher", if (ghNew != null) "●  ${ghNew.versionName} available" else st.versionLabel.ifEmpty { "From phone" }, { st.screen = Screen.UPDATE })
@@ -296,7 +305,7 @@ fun PhoneUploadScreen(st: LauncherState, actions: Actions) {
 }
 
 @Composable
-private fun Step(n: String, text: String) {
+internal fun Step(n: String, text: String) {
   Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(28.dp).clip(RoundedCornerShape(50)).background(Color(0x2EFFFFFF)), Alignment.Center) { T(n, 14.sp, weight = FontWeight.Bold) }
     Spacer(Modifier.width(14.dp))

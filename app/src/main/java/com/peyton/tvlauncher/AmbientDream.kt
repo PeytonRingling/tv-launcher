@@ -77,7 +77,9 @@ class AmbientDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
   /** A streaming button opens its app straight from the screensaver. Every other key just wakes the TV, as before. */
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
-      StreamingButtons.intentFor(this, event.keyCode, event.scanCode)?.let { runCatching { startActivity(it) } }
+      StreamingButtons.buttons(this, event.keyCode, event.scanCode)?.let { b ->
+        StreamingButtons.single(this, b, event.keyCode, event.scanCode)?.let { StreamingButtons.open(this, it) }
+      }
     return super.dispatchKeyEvent(event)
   }
 

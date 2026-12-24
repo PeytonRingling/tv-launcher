@@ -72,6 +72,7 @@ fun HomeCardView(card: HomeCard, st: LauncherState, actions: Actions, canFocus: 
     HomeCard.COUNTDOWN -> CountdownCard(st.countdown, width)
     HomeCard.NOTE -> NoteCard(st.note, width)
     HomeCard.VERSE -> VerseCard(st, actions, width)
+    HomeCard.SLEEP -> SleepCard(actions, canFocus, width)
   }
 }
 
@@ -244,6 +245,20 @@ private fun TogglesCard(st: LauncherState, actions: Actions, canFocus: Boolean, 
       ToggleButton(Icons.Filled.Settings, "Settings", canFocus) { st.screen = Screen.SETTINGS }
       ToggleButton(Icons.Filled.PlayArrow, "Inputs", canFocus) { st.inputsOpen = true }
     }
+  }
+}
+
+@Composable
+private fun SleepCard(actions: Actions, canFocus: Boolean, width: Dp) {
+  Column(Modifier.cardSize(width).frosted(CardShape).padding(horizontal = 9.dp, vertical = 13.dp)) {
+    CardTitle("SLEEP TIMER", Modifier.padding(start = 9.dp))
+    val now = rememberNow()
+    val left = remember(now / 5_000, SleepTimer.deadline) { SleepTimer.minutesLeft() }
+    Row(Modifier.padding(start = 9.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+      T(if (left == 0) "Off" else "$left", 44.sp, weight = FontWeight.Light, spacing = (-1.5).sp, shadow = TextShadow)
+      if (left != 0) T("min left", 15.sp, Modifier.padding(start = 6.dp, bottom = 9.dp), weight = FontWeight.SemiBold, shadow = TextShadow)
+    }
+    InputRow("zz", if (left == 0) "Start" else "Change", if (left == 0) "Turns the TV off in 30 min" else "30, 60, 90 min or off", canFocus, { actions.sleepTimer() })
   }
 }
 

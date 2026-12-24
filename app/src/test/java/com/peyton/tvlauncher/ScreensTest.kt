@@ -255,6 +255,10 @@ class ScreensTest {
   @Test fun clockWords() = shot41("C3_clock_words_playfair", state("falls")) {
     it.changeClock(ClockLook(ClockStyle.WORDS, ClockFont.PLAYFAIR, ClockWeight.REGULAR))
     it.changeNote("Dinner at 7 — pizza night!"); it.changeCards(mapOf(HomeCard.NOTE to CardSlot.LEFT, HomeCard.WEATHER to CardSlot.RIGHT)) }
+  @Test fun phoneSettings() = shot41("S9_phone_settings", state()) {
+    it.phoneUi = PhoneUi("http://192.168.1.42:8765/482913", "482913", "Saved from your phone.", true); it.screen = Screen.PHONE_SETTINGS }
+  @Test fun sleepCard() = shot41("C5_sleep_card", state("peaks")) {
+    it.changeCards(mapOf(HomeCard.SLEEP to CardSlot.LEFT, HomeCard.WEATHER to CardSlot.RIGHT)) }
   @Test fun clockAnalog() = shot41("C4_clock_analog_space", state("highlands")) {
     it.changeClock(ClockLook(ClockStyle.ANALOG, ClockFont.SPACE, ClockWeight.LIGHT)) }
   @Test fun clockSettings() = shot41("S2_settings_clock_style", state()) {

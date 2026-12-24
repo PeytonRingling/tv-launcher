@@ -26,7 +26,7 @@ The keystore is **not** in this repo (`*.keystore`, `*.jks`, `*.p12` are git-ign
 # -> app/build/outputs/apk/release/app-release.apk
 ```
 * `versionCode` **must be higher** than the installed one, or the updater refuses it. History: v4.0=5, v4.1=6, v4.2=7, v4.3=8, v4.4.2=14, v4.5=15, v4.5.1=16 (private Drive builds used 9–13).
-  The defaults in `app/build.gradle.kts` target the next release (23 / "4.7"), so always pass `-Pvc/-Pvn` for a new one
+  The defaults in `app/build.gradle.kts` target the next release (24 / "4.8"), so always pass `-Pvc/-Pvn` for a new one
   and update the defaults in the same commit.
 * Verify before delivering:
   ```bash
@@ -75,13 +75,19 @@ forbid making the key available to anyone else, and this repo and its GitHub rel
 * **No seed at all**: Settings › Verse of the day › Add API.Bible key shows a QR + PIN; paste the key on the phone.
 * Removing the key in Settings also deletes the cached verses and stops a seeded build from re-adding it.
 
-## Manual signed build in GitHub Actions
+## One-button publish in GitHub Actions
+**Actions → Publish TV Launcher → Run workflow** (`.github/workflows/signed-build.yml`), run by Peyton:
 
-After the workflow is merged, run **Build verified TV APK** from main. It requires the repository Actions secret
-`TVL_KEYSTORE_B64` and uses the existing defaults unless `TVL_STORE_PASSWORD`, `TVL_KEY_ALIAS` or `TVL_KEY_PASSWORD`
-are supplied as secrets. It verifies the public build with `tools/release.sh` and retains the APK as a workflow
-artifact for seven days. This workflow never creates a GitHub release. Update the version and artifact path
-in `.github/workflows/signed-build.yml` when bumping the build.
+| What to publish | Branch | Result |
+|---|---|---|
+| `test` | any | Pre-release `v<version>-test`, replacing an older one. TVs aren't offered it. |
+| `release` | `main` only | Release `v<version>`, offered to TVs. Needs a green Android CI run for that commit. Removes the matching test build. |
+
+Before running it, bump the defaults in `app/build.gradle.kts` and add a `## <version> (build <code>)` section to `README.md`:
+the workflow takes the version and the release notes from there, and fails if the section is missing. It checks the APK with
+`tools/release.sh` and keeps a copy as an artifact for seven days. It needs the Actions secret `TVL_KEYSTORE_B64`;
+`TVL_STORE_PASSWORD`, `TVL_KEY_ALIAS` and `TVL_KEY_PASSWORD` are optional.
+A TV that installed a test build isn't offered a release with the same build number.
 
 ## Building on another machine / a cloud agent
 Provide the *same* keystore as a secret, then decode it at build time. Never commit it.

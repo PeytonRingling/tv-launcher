@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity(), Actions {
       backdropKey = getSharedPreferences("launcher", MODE_PRIVATE).getString("backdropKey", null)
       st.backdrop = it; st.wallpaper = it
     }   // sharp wallpaper crossfades in over it
+    if (savedInstanceState == null) StreamingButtons.menuOf(intent)?.let { openKeyTarget(it, null) }   // a remote button started the launcher
     setContent { LauncherRoot(st, this) }
     window.decorView.doOnPreDraw {
       st.drawMs = SystemClock.uptimeMillis() - createdAt
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity(), Actions {
           st.allApps -> st.allApps = false
           st.moving != null -> st.moving = null
           st.remotePick -> st.remotePick = false
-          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH) -> st.screen = Screen.SETTINGS
+          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS) -> st.screen = Screen.SETTINGS
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
         }
@@ -220,6 +221,7 @@ class MainActivity : ComponentActivity(), Actions {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     if (intent.action == Updater.ACTION_STATUS) { onInstallStatus(intent); return }
+    StreamingButtons.menuOf(intent)?.let { stopAmbient(); gestures.cancel(); openKeyTarget(it, null); return }
     if (intent.action == Intent.ACTION_MAIN) {
       // onNewIntent runs before onResume when HOME brings the launcher back from an app.
       val inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -359,6 +361,7 @@ class MainActivity : ComponentActivity(), Actions {
       RemoteKeys.ALL_APPS -> { st.goHome(false); st.allApps = true }
       RemoteKeys.INPUTS -> { st.goHome(false); st.inputsOpen = true }
       RemoteKeys.SETTINGS -> systemSettings()
+      RemoteKeys.SLEEP -> sleepTimer()
       else -> {
         // A package upgrade may have changed the cached launcher activity.
         if ((resolved != null && start(resolved)) || Apps.intentFor(this, t)?.let { start(it) } == true)
@@ -610,12 +613,14 @@ class MainActivity : ComponentActivity(), Actions {
     super.onStart()
     if (st.screen == Screen.PHONE_UPLOAD) startPhotoServer()
     if (st.screen == Screen.VERSE_KEY) startKeyServer()
+    if (st.screen == Screen.PHONE_SETTINGS) startPhoneServer()
     if (st.screen == Screen.UPDATE) startUpdateServer()
   }
 
   override fun onStop() {
     stopPhotoServerNow()   // never leave the server running in the background
     closeKeyServer()
+    stopPhoneServer()
     // Keep the update server only while the system install prompt is covering us, so the phone sees the result.
     if (st.update?.phase != UpdatePhase.CONFIRM && st.update?.phase != UpdatePhase.INSTALLING) stopUpdateServer()
     super.onStop()
@@ -759,6 +764,56 @@ class MainActivity : ComponentActivity(), Actions {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------ set up from phone: edit, back up, restore
+
+  private var phoneServer: PhotoServer? = null
+  private var phoneStarting = false
+  private var phoneGen = 0
+
+  /** Runs [block] on the main thread and waits for it (the caller is a server thread). */
+  private fun <R> onMain(block: () -> R): R {
+    val task = java.util.concurrent.FutureTask(block)
+    runOnUiThread(task)
+    return task.get(10, java.util.concurrent.TimeUnit.SECONDS)
+  }
+
+  private val phoneHooks = object : PhoneHooks {
+    override fun state() = onMain { PhoneEdit.state(st) }.toString()
+    override fun save(o: org.json.JSONObject) = onMain { PhoneEdit.save(st, o) }
+    override fun restoreSettings(o: org.json.JSONObject): String? {
+      Backup.apply(Prefs(this@MainActivity).sp, o)?.let { return it }
+      onMain { st.reload(); wallpaperChanged() }
+      return null
+    }
+    override fun onProgress(message: String, done: Boolean) = runOnUiThread {
+      st.phoneUi = st.phoneUi?.copy(message = message, ok = done)
+      if (done || message.contains("photo")) refreshMine()
+    }
+  }
+
+  override fun startPhoneServer() {
+    if (phoneServer != null || phoneStarting) return
+    phoneStarting = true
+    val gen = phoneGen
+    lifecycleScope.launch(kotlinx.coroutines.NonCancellable) {
+      val (srv, ip) = withContext(Dispatchers.IO) { PhotoServer.startPhone(this@MainActivity, phoneHooks) to PhotoServer.lanAddress() }
+      if (gen == phoneGen) phoneStarting = false
+      if (gen != phoneGen || st.screen != Screen.PHONE_SETTINGS) { withContext(Dispatchers.IO) { srv?.stop() }; return@launch }
+      st.phoneUi = when {
+        srv == null -> PhoneUi(error = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
+        ip == null -> { srv.stop(); PhoneUi(error = "The TV isn't connected to a network.") }
+        else -> { phoneServer = srv; PhoneUi("http://$ip:${srv.listeningPort}/${srv.pin}", srv.pin) }
+      }
+    }
+  }
+
+  override fun stopPhoneServer() { phoneGen++; phoneStarting = false; phoneServer?.stop(); phoneServer = null; st.phoneUi = null }
+
+  override fun sleepTimer() {
+    feedback?.cancel()
+    feedback = Toast.makeText(this, SleepTimer.cycle(), Toast.LENGTH_LONG).also { it.show() }
   }
 
   private fun closeKeyServer() { keyGen++; keyStarting = false; keyServer?.stop(); keyServer = null }
