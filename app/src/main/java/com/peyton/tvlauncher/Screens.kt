@@ -108,6 +108,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime
       Screen.REMOTE_KEYS -> RemoteKeysScreen(st)
       Screen.KIDS -> KidsScreen(st)
       Screen.PRIVACY -> PrivacyScreen(st, actions)
+      Screen.WHATS_NEW -> WhatsNewScreen(st)
     }
     if (st.sleepOffer) SleepOffer(st, actions)
     if (st.kidsPrompt) KidsPrompt(st)

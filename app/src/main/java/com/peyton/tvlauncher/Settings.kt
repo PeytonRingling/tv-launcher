@@ -38,6 +38,8 @@ class SettingsSpot {
   var row: String? = null
   var scroll by mutableStateOf(ScrollState(0)); private set
   fun open(t: SettingsTab) { if (t != tab) { tab = t; row = null; scroll = ScrollState(0) } }
+  /** Opens Settings on one row. */
+  fun go(t: SettingsTab, id: String) { open(t); row = id; inRows = true }
   fun reset() { tab = SettingsTab.HOME; inRows = false; row = null; if (scroll.value != 0) scroll = ScrollState(0) }
 }
 
@@ -91,7 +93,7 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         }) {
           SettingsTab.values().forEach { t ->
             // Coming from the rows, only the open section can take the focus.
-            TabRow(t.title, spot.tab == t, new != null && t == SettingsTab.SYSTEM,
+            TabRow(t.title, spot.tab == t, (new != null || st.newsFrom != null) && t == SettingsTab.SYSTEM,
               Modifier.focusRequester(tabs.getValue(t)).focusProperties { canFocus = !spot.inRows && (inTabs[0] || spot.tab == t) }, { spot.open(t) }) { spot.open(t); toRows() }
           }
         }
@@ -259,6 +261,7 @@ private fun Rows.SystemRows(st: LauncherState, actions: Actions) {
   val new = st.gh.release?.takeIf { st.gh.phase == GhPhase.AVAILABLE }
   Row("Update launcher", if (new != null) "●  ${new.versionName} available" else st.versionLabel.ifEmpty { "From phone" }) { st.screen = Screen.UPDATE }
   Switch("Check for updates once a day", st.autoCheck) { st.changeAutoCheck(it) }
+  Row("What's new", if (st.newsFrom != null) "●  Since your last version" else null) { st.screen = Screen.WHATS_NEW }
   Row("Privacy", if (st.netOn) "What leaves this TV" else "Internet use is off") { st.screen = Screen.PRIVACY }
   Row("Back up, restore & edit from phone", "Scan QR") { st.screen = Screen.PHONE_SETTINGS }
   val left = remember(rememberNow() / 5_000, SleepTimer.deadline) { SleepTimer.minutesLeft() }

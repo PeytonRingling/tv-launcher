@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity(), Actions {
           st.allApps -> st.allApps = false
           st.moving != null -> st.moving = null
           st.remotePick -> st.remotePick = false
-          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS, Screen.KIDS, Screen.PRIVACY) -> st.screen = Screen.SETTINGS
+          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS, Screen.KIDS, Screen.PRIVACY, Screen.WHATS_NEW) -> st.screen = Screen.SETTINGS
           st.screen == Screen.SETTINGS && st.settings.inRows -> st.settings.inRows = false
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
@@ -123,9 +123,10 @@ class MainActivity : ComponentActivity(), Actions {
     val last = prefs.lastVersionCode
     if (last != code) {
       prefs.lastVersionCode = code
-      if (last in 1 until code) lifecycleScope.launch {
-        firstFrame.await()
-        Toast.makeText(this@MainActivity, "TV Launcher updated to ${BuildConfig.VERSION_NAME}", Toast.LENGTH_LONG).show()
+      if (last in 1 until code) {
+        st.noteUpdate(last)
+        val tip = if (st.newsFrom != null) ". See Settings › System › What's new" else ""
+        lifecycleScope.launch { firstFrame.await(); Toast.makeText(this@MainActivity, "TV Launcher updated to ${BuildConfig.VERSION_NAME}$tip", Toast.LENGTH_LONG).show() }
       }
     }
     Updater.pendingFile(this).delete()
