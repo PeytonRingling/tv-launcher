@@ -2,6 +2,10 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.5 (build 32)
+
+- **Settings → System → What's new** lists the features added since 4.7. Press OK on one to go straight to its setting. After an update, features added since your last version are marked. The list is built into the app, so nothing is downloaded.
+
 ## 5.4 (build 31)
 
 - **Settings has sections**: Home screen, Ambient screen, Display, Night mode, Verse of the day, Apps, Remote and System are listed on the left, with their rows on the right. Before, it was one list of about 50 rows.

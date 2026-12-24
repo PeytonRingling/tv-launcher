@@ -319,7 +319,7 @@ class ScreensTest {
     tap(4); on("System"); assertEquals(Screen.SETTINGS, st.screen); tap(22); on("Check for updates")
   } }
   @Test fun settingsRemembersTheRow() { val st = state(); settings(st) {
-    repeat(7) { tap(20) }; on("System"); tap(22, 20, 20, 20, 20, 20); on("Diagnostics"); tap(23); assertEquals(Screen.HEALTH, st.screen)
+    repeat(7) { tap(20) }; on("System"); tap(22, 20, 20, 20, 20, 20, 20); on("Diagnostics"); tap(23); assertEquals(Screen.HEALTH, st.screen)
     settle(); st.screen = Screen.SETTINGS; settle(); on("Diagnostics")
     st.settings.inRows = false; settle(); on("System")   // BACK through the activity
     st.screen = Screen.HOME; settle(); st.screen = Screen.SETTINGS; settle(); on("Home screen")
@@ -334,6 +334,15 @@ class ScreensTest {
     shotNow("S0_home")
     SettingsTab.values().drop(1).forEach { t -> tap(20); on(t.title); if (t == SettingsTab.NIGHT) { tap(22, 20) }; shotNow("S${t.ordinal}_${t.name.lowercase()}"); if (t == SettingsTab.NIGHT) tap(4) }
     tap(22, 20, 20); shotNow("S8_system_rows")
+  } }
+  /** Every feature opens a row that exists, and is marked new until it has been seen. */
+  @Test fun whatsNew() { val st = state().apply { noteUpdate(23); noteUpdate(27) }; assertEquals("the older one stays until read", 23L, st.newsFrom); settings(st) {
+    st.settings.go(SettingsTab.SYSTEM, "What's new"); settle(); shotNow("N0_settings_new"); st.screen = Screen.WHATS_NEW; settle()
+    on(News.all[0].title); assertTrue("New" in focused()); shotNow("N1_whats_new"); assertNull(st.newsFrom)
+    News.all.forEachIndexed { i, n ->
+      st.screen = Screen.WHATS_NEW; settle(); repeat(i) { tap(20) }; on(n.title); tap(23); settle()
+      assertEquals(Screen.SETTINGS, st.screen); assertEquals(n.tab, st.settings.tab); on(n.row)
+    }
   } }
   @Test fun privacyScreen() = shot41("P1_privacy", state()) { Net.forget(); it.toggleService(Net.Service.CALENDAR); it.screen = Screen.PRIVACY }
   @Test fun privacyOffline() = shot41("P2_privacy_off", state().apply { changeNet(false) }) { it.screen = Screen.PRIVACY }

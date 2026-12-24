@@ -357,7 +357,7 @@ object Photos {
 
 // ---------------------------------------------------------------- UI state
 
-enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH, PHONE_SETTINGS, KIDS, PRIVACY }
+enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH, PHONE_SETTINGS, KIDS, PRIVACY, WHATS_NEW }
 
 enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
@@ -428,6 +428,11 @@ class LauncherState(private val prefs: Prefs) {
     get() = screenState
     set(v) { if (v == Screen.HOME || unlocked()) { if (v == Screen.HOME) settings.reset(); screenState = v } }
   val settings = SettingsSpot()
+  /** The build updated from while its news hasn't been read yet, else null. */
+  var newsFrom by mutableStateOf(prefs.sp.getLong("newsFrom", 0L).takeIf { it > 0 }); private set
+  /** Updated from build [last]. An older one that hasn't been read yet stays. */
+  fun noteUpdate(last: Long) { if (newsFrom == null && News.since(last).isNotEmpty()) { newsFrom = last; prefs.sp.edit().putLong("newsFrom", last).apply() } }
+  fun newsSeen() { if (newsFrom != null) { newsFrom = null; prefs.sp.edit().remove("newsFrom").apply() } }
   var ambient by mutableStateOf(false)
   var place by mutableStateOf(prefs.weatherPlace)
   // ---- Settings › System › Privacy. [Net.open] enforces the stored switches; these mirror them so the screen follows.
