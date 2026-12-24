@@ -5,6 +5,13 @@ A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Pla
 ## 5.5 (build 32)
 
 - **Settings → System → What's new** lists the features added since 4.7. Press OK on one to go straight to its setting. After an update, features added since your last version are marked. The list is built into the app, so nothing is downloaded.
+- Also new since 4.7, the last public release:
+  - **Calendar card**, and a row of recent apps in All apps.
+  - **Kids mode** with a PIN, a daily time limit and a bedtime.
+  - **Night mode**, a **sleep timer** and **severe weather alerts**.
+  - **Back up, restore and edit from your phone**. Your API.Bible key and calendar links are encrypted on the way when you scan the code.
+  - **Settings has sections** and remembers your place. **Settings → System → Privacy** shows everything the launcher contacts, with a switch for each.
+  - **Plain Home**: a simple app list opens if the launcher keeps closing unexpectedly.
 
 ## 5.4 (build 31)
 
