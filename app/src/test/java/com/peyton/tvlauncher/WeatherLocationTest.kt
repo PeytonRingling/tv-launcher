@@ -113,8 +113,11 @@ class WeatherLocationTest {
     assertTrue(a.st.zipStatus!!.contains("isn't a known")); assertEquals(old, a.st.place); assertEquals(old, Prefs(ctx).weatherPlace)
     assertEquals(Screen.WEATHER_ZIP, a.st.screen)
     s.status = 200; s.json = """{"places":[{"place name":"Beverly Hills","state abbreviation":"CA","latitude":"34.0901","longitude":"-118.4065"}]}"""
+    // The answer must come after leaving, or it counts: on a busy machine it can arrive before setZip returns.
+    s.hold = java.util.concurrent.CountDownLatch(1)
     a.setZip("90210")
     a.st.goHome(false)
+    s.hold!!.countDown(); s.hold = null
     idle { a.st.zipStatus == null }
     assertEquals(Screen.HOME, a.st.screen)
     assertEquals(old, a.st.place)

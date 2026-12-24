@@ -1232,6 +1232,73 @@ class ScreensTest {
     st.goHome(wasInFront = true); settle(3)
     assertEquals("$l: HOME after the walk", "$p:com.google.android.youtube.tv", focusedTag())
   }
+  /** Deleting keeps the place: the next photo is selected, and Cancel goes back to the same one. */
+  @Test fun deletingPhotosKeepsThePlace() {
+    val st = state(); st.myPhotos = List(14) { Photo(file = "/fake/$it") }; st.screen = Screen.MY_PHOTOS; var asked: Photo? = null
+    val acts = object : Actions by actions {
+      override fun deletePhoto(p: Photo) { asked = p; st.myPhotos = st.myPhotos - p }
+      override fun deleteAllPhotos() { st.myPhotos = emptyList() }
+    }
+    rule.mainClock.autoAdvance = false; rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, acts) } }; settle()
+    fun delete(): String { asked = null; tap(23, 23); settle(2); return asked?.file.orEmpty().removePrefix("/fake/") }
+    tap(22, 22, 20); assertEquals("8", delete()); assertEquals("the next one", "9", delete())
+    tap(23, 20, 23); settle(2); assertEquals("Cancel stays", "10", delete())
+    repeat(2) { tap(22) }; assertEquals("the last one", listOf("13", "12"), listOf(delete(), delete()))
+    repeat(3) { tap(19) }; on("Add from phone"); tap(22); on("Delete all"); tap(23, 20, 23); settle(2); on("Delete all"); tap(23, 23); settle(2); assertTrue(st.myPhotos.isEmpty()); on("Add from phone")
+  }
+
+  /** Random button presses all over the launcher: nothing may crash, and something must always have the focus. MONKEY_SEED and MONKEY_STEPS try others (with --rerun). */
+  private fun monkey(l: HomeLayout, seed: Int = System.getenv("MONKEY_SEED")?.toInt() ?: 1, steps: Int = System.getenv("MONKEY_STEPS")?.toInt() ?: 120, screens: Boolean = false) {
+    val st = state(); st.changeLayout(l); if (screens) { st.myPhotos = List(23) { Photo(file = "/fake/$it") }; st.alerts = storm; st.changeNight(allDay) }
+    st.setKidsPin("1234"); repeat(3) { i -> st.toggleKidsApp(st.apps[i].pkg) }
+    val acts = object : Actions by actions {
+      override fun deletePhoto(p: Photo) { st.myPhotos = st.myPhotos - p }
+      override fun deleteAllPhotos() { st.myPhotos = emptyList() }
+      override fun startAmbient() { st.ambient = true }
+    }
+    val r = kotlin.random.Random(seed * 100 + l.ordinal); val log = ArrayList<String>()
+    fun key(c: Int, a: Int, n: Int = 0) = rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(0, android.os.SystemClock.uptimeMillis(), a, c, n)))
+    fun where() = "$l seed $seed: ${st.screen}/${st.settings.tab} allApps=${st.allApps} menu=${st.menuFor?.label} kids=${st.kidsOn}/${st.kidsPrompt}/${st.kidsNewPin} edit=${st.dockEdit != null} inputs=${st.inputsOpen}; last ${log.takeLast(14)}"
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, acts) } }; settle()
+    try {
+      repeat(steps) { i ->
+        if (screens && i % 20 == 0) {
+          st.goHome(false); st.stopKids(); advance(100)
+          if (r.nextInt(3) == 0) { st.settings.open(SettingsTab.values().random(r)); st.screen = Screen.SETTINGS } else st.screen = Screen.values().random(r)
+          st.update = UpdateUi(phase = UpdatePhase.values().random(r)); st.gh = GhUi(GhPhase.values().random(r), "A message"); st.canInstall = r.nextBoolean()
+          if (st.myPhotos.isEmpty()) st.myPhotos = List(r.nextInt(23)) { Photo(file = "/fake/$it") }
+          log += "-> ${st.screen}"; advance(300)
+        }
+        val c = when (r.nextInt(100)) { in 0..19 -> 19; in 20..41 -> 20; in 42..55 -> 21; in 56..72 -> 22; in 73..87 -> 23; in 88..90 -> -23; in 91..95 -> 4; 96 -> 82; 97 -> 8; else -> -3 }
+        log += when (c) { 19 -> "up"; 20 -> "down"; 21 -> "left"; 22 -> "right"; 23 -> "ok"; -23 -> "hold"; 4 -> "back"; 82 -> "menu"; -3 -> "home"; else -> "1" }
+        if (st.ambient) st.ambient = false
+        else when (c) {
+          -3 -> { if (st.kidsOn) st.stopKids(); st.goHome(true) }
+          4 -> { key(4, 0); if (!key(4, 1)) st.back() }
+          -23 -> { key(23, 0); key(23, 0, 1); advance(400); key(23, 0, 2); key(23, 1) }
+          else -> { key(c, 0); key(c, 1) }
+        }
+        advance(listOf(30L, 120L, 500L)[r.nextInt(3)])
+        System.getenv("MONKEY_LOG")?.let { java.io.File(it).appendText("${st.screen}/${if (st.screen == Screen.SETTINGS) st.settings.tab else if (st.dockEdit != null) "edit" else if (st.menuFor != null) "menu" else if (st.allApps) "all" else if (st.kidsOn) "kids" else ""}\n") }
+        if (i % 12 == 11) { settle(2); assertTrue("no focus", rule.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) }
+        if (i % 40 == 39) rule.onRoot().captureRoboImage("../screens/monkey/${l}_$i.png")
+      }
+    } catch (e: Throwable) { throw AssertionError("${e.message}\n${where()}", e) }
+  }
+  @Test fun monkeyScreens() = monkey(HomeLayout.GLASS, steps = System.getenv("MONKEY_STEPS")?.toInt() ?: 500, screens = true)
+  @Test fun monkeyGlass() = monkey(HomeLayout.GLASS)
+  @Test fun monkeyCinematic() = monkey(HomeLayout.CINEMATIC)
+  @Test fun monkeySideRail() = monkey(HomeLayout.SIDE_RAIL)
+  @Test fun monkeyMinimal() = monkey(HomeLayout.MINIMAL)
+  @Test fun monkeyRetro() = monkey(HomeLayout.RETRO)
+  @Test fun monkeyConsole() = monkey(HomeLayout.CONSOLE)
+  @Test fun monkeyMagazine() = monkey(HomeLayout.MAGAZINE)
+  @Test fun monkeyNeon() = monkey(HomeLayout.NEON)
+  @Test fun monkeySpace() = monkey(HomeLayout.SPACE)
+  @Test fun monkeyComic() = monkey(HomeLayout.COMIC)
+  @Test fun monkeyArcade() = monkey(HomeLayout.ARCADE)
+  @Test fun monkeyShelf() = monkey(HomeLayout.SHELF)
   @Test fun noFocusTrapsRetro() = noFocusTraps(HomeLayout.RETRO)
   @Test fun noFocusTrapsConsole() = noFocusTraps(HomeLayout.CONSOLE)
   @Test fun noFocusTrapsMagazine() = noFocusTraps(HomeLayout.MAGAZINE)

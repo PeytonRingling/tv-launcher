@@ -2,6 +2,11 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.8 (build 35)
+
+- **My photos keeps your place**: after deleting a photo the next one is selected, and Cancel goes back to the same one. Before, nothing was selected and the next button press started over at the top.
+- New automated test that presses random remote buttons on every home style and screen, to catch crashes and lost focus.
+
 ## 5.7 (build 34)
 
 - **New apps stand out**: an app you just installed comes first in All apps, tagged NEW, until you open it or a week has passed. **Settings → Home screen → Recent row in All apps** turns the row off; the tag stays.
