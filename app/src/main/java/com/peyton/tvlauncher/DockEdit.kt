@@ -156,7 +156,8 @@ fun DockEditOverlay(st: LauncherState, ed: DockEditor) {
   LaunchedEffect(ed.checklist) { if (!ed.checklist) { delay(16); tryFocus(fr) } }
   LaunchedEffect(ed.done) { if (ed.done) st.dockEdit = null }
   LaunchedEffect(ed.undo) { if (ed.undo != null) { delay(6000); ed.undo = null } }
-  val byPkg = remember(st.apps) { st.apps.associateBy { it.pkg } }
+  val known = if (st.appsLoaded) st.apps else st.dockSnapshot
+  val byPkg = remember(known) { known.associateBy { it.pkg } }
   val okDown = remember { BooleanArray(1) }
   val lastRepeat = remember { LongArray(1) }
 
@@ -318,7 +319,8 @@ fun AddAppsChecklist(st: LauncherState, ed: DockEditor) {
   val apps = st.visibleApps
   val first = remember { FocusRequester() }
   LaunchedEffect(Unit) { delay(16); tryFocus(first) }
-  val byPkg = remember(st.apps) { st.apps.associateBy { it.pkg } }
+  val known = if (st.appsLoaded) st.apps else st.dockSnapshot
+  val byPkg = remember(known) { known.associateBy { it.pkg } }
   Box(Modifier.fillMaxSize().background(Color(0x99000000)).onKeyEvent { e ->
     val n = e.nativeKeyEvent
     if (n.keyCode == NKey.KEYCODE_BACK || n.keyCode == NKey.KEYCODE_ESCAPE) { if (n.action == NKey.ACTION_UP) ed.closeChecklist(); true } else false

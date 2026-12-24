@@ -39,36 +39,37 @@ class PhotoServer private constructor(
   private val onSaved: (batch: String?, total: Int) -> Unit, private val update: UpdateHooks? = null,
   private val keyHooks: KeyHooks? = null,
 ) : NanoHTTPD(port) {
-  private var badPins = 0
+  private val badPins = java.util.concurrent.atomic.AtomicInteger(0)
   private val lock = Any()
 
-  override fun serve(s: IHTTPSession): Response = try { route(s) } catch (e: Throwable) { text(Response.Status.INTERNAL_ERROR, "Error: ${e.javaClass.simpleName}") }
+  override fun serve(s: IHTTPSession): Response = try { route(s) } catch (e: Throwable) { unread(text(Response.Status.INTERNAL_ERROR, "Error: ${e.javaClass.simpleName}")) }
 
   private fun route(s: IHTTPSession): Response {
     if (!isLan(s.remoteIpAddress)) return text(Response.Status.FORBIDDEN, "LAN only")
     val parts = s.uri.trim('/').split('/')
     if (parts.firstOrNull() == "favicon.ico") return text(Response.Status.NOT_FOUND, "")
-    if (badPins >= 15) return text(Response.Status.FORBIDDEN, "Locked. Reopen the screen on the TV for a new code.")
+    if (badPins.get() >= 15) return unread(text(Response.Status.FORBIDDEN, "Locked. Reopen the screen on the TV for a new code."))
     if (parts.firstOrNull() != pin) {
       if (parts.firstOrNull().isNullOrEmpty()) return html(PIN_PAGE)
-      badPins++
-      return text(Response.Status.FORBIDDEN, "Wrong code")
+      // Only real guesses count: phones also ask for /apple-touch-icon.png and the like on their own.
+      if (PIN_SHAPE.matches(parts.first())) badPins.incrementAndGet()
+      return unread(text(Response.Status.FORBIDDEN, "Wrong code"))
     }
     if (keyHooks != null) return when {
       parts.size == 1 && s.method == Method.GET -> html(KEY_PAGE.replace("{{PIN}}", pin))
       parts.getOrNull(1) == "key" && s.method == Method.POST -> receiveKey(s, keyHooks)
-      else -> text(Response.Status.NOT_FOUND, "Not found")
+      else -> unread(text(Response.Status.NOT_FOUND, "Not found"))
     }
     if (update != null) return when {
       parts.size == 1 && s.method == Method.GET -> html(UPDATE_PAGE.replace("{{PIN}}", pin))
       parts.getOrNull(1) == "apk" && s.method == Method.POST -> receiveApk(s, update)
       parts.getOrNull(1) == "status" && s.method == Method.GET -> json(update.statusJson())
-      else -> text(Response.Status.NOT_FOUND, "Not found")
+      else -> unread(text(Response.Status.NOT_FOUND, "Not found"))
     }
     return when {
       parts.size == 1 && s.method == Method.GET -> html(UPLOAD_PAGE.replace("{{PIN}}", pin))
       parts.getOrNull(1) == "upload" && s.method == Method.POST -> upload(s)
-      else -> text(Response.Status.NOT_FOUND, "Not found")
+      else -> unread(text(Response.Status.NOT_FOUND, "Not found"))
     }
   }
 
@@ -77,15 +78,15 @@ class PhotoServer private constructor(
   @Volatile var lastActivity = 0L
 
   private fun upload(s: IHTTPSession): Response {
-    val len = s.headers["content-length"]?.toLongOrNull() ?: return text(Response.Status.BAD_REQUEST, "Missing length")
-    if (len <= 0 || len > 60L * 1024 * 1024) return text(Response.Status.BAD_REQUEST, "Too large (60 MB max)")
+    val len = s.headers["content-length"]?.toLongOrNull() ?: return unread(text(Response.Status.BAD_REQUEST, "Missing length"))
+    if (len <= 0 || len > 60L * 1024 * 1024) return unread(text(Response.Status.BAD_REQUEST, "Too large (60 MB max)"))
     active.incrementAndGet(); lastActivity = System.currentTimeMillis()
     val tmp = File.createTempFile("upload", ".bin", ctx.cacheDir)
     try {
       tmp.outputStream().buffered(256 * 1024).use { out ->
         val buf = ByteArray(128 * 1024); var left = len; val inp = s.inputStream
         while (left > 0) { val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt()); if (n < 0) break; out.write(buf, 0, n); left -= n }
-        if (left > 0) return text(Response.Status.BAD_REQUEST, "Upload interrupted")
+        if (left > 0) return unread(text(Response.Status.BAD_REQUEST, "Upload interrupted"))
       }
       // Parallel-safe: the phone already resized to JPEG, so this is normally just a rename (see MyPhotos.store).
       val r = MyPhotos.store(ctx, tmp)
@@ -100,9 +101,9 @@ class PhotoServer private constructor(
   @Volatile private var receiving = false
 
   private fun receiveApk(s: IHTTPSession, h: UpdateHooks): Response {
-    val len = s.headers["content-length"]?.toLongOrNull() ?: return json(err("The upload had no size. Try again."))
-    if (len <= 0 || len > 200L * 1024 * 1024) return json(err("That file is too large to be the launcher (200 MB max)."))
-    synchronized(lock) { if (receiving) return json(err("Another upload is already in progress.")); receiving = true }
+    val len = s.headers["content-length"]?.toLongOrNull() ?: return unread(json(err("The upload had no size. Try again.")))
+    if (len <= 0 || len > 200L * 1024 * 1024) return unread(json(err("That file is too large to be the launcher (200 MB max).")))
+    synchronized(lock) { if (receiving) return unread(json(err("Another upload is already in progress."))); receiving = true }
     val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
     val f = File(dir, "incoming.apk"); f.delete()
     try {
@@ -113,7 +114,7 @@ class PhotoServer private constructor(
           out.write(buf, 0, n); read += n
           if (read - lastReport > 256 * 1024 || read == len) { lastReport = read; h.onProgress(read, len) }
         }
-        if (read < len) { f.delete(); return json(err("The upload was interrupted. Try again.")) }
+        if (read < len) { f.delete(); return unread(json(err("The upload was interrupted. Try again."))) }
       }
       val (ok, msg) = h.onApk(f)
       return json("{\"ok\":$ok,\"message\":${q(msg)}}")
@@ -124,12 +125,11 @@ class PhotoServer private constructor(
 
   /** Reads the pasted key (tiny text body, never stored by the server, never echoed back) and hands it to the TV. */
   private fun receiveKey(s: IHTTPSession, h: KeyHooks): Response {
-    val len = s.headers["content-length"]?.toIntOrNull() ?: return json(err("Nothing was sent. Paste the key and try again."))
-    // Unread body: close the connection so the leftover bytes can't be parsed as the next request.
-    if (len <= 0 || len > 512) return json(err("That's not an API.Bible key (wrong length).")).apply { closeConnection(true) }
+    val len = s.headers["content-length"]?.toIntOrNull() ?: return unread(json(err("Nothing was sent. Paste the key and try again.")))
+    if (len <= 0 || len > 512) return unread(json(err("That's not an API.Bible key (wrong length).")))
     synchronized(lock) {
-      if (receiving) return json(err("The TV is still checking the last key."))
-      if (keyTries >= 10) return json(err("Too many tries. Reopen the screen on the TV for a new code."))
+      if (receiving) return unread(json(err("The TV is still checking the last key.")))
+      if (keyTries >= 10) return unread(json(err("Too many tries. Reopen the screen on the TV for a new code.")))
       receiving = true; keyTries++
     }
     try {
@@ -142,6 +142,9 @@ class PhotoServer private constructor(
     } finally { synchronized(lock) { receiving = false } }
   }
 
+  /** A reply sent without reading the request body: close the connection so leftover bytes can't be parsed as the next request. */
+  private fun unread(r: Response) = r.apply { closeConnection(true) }
+
   private fun err(m: String) = "{\"ok\":false,\"message\":${q(m)}}"
   private fun json(t: String) = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", t).apply { addHeader("Cache-Control", "no-store") }
 
@@ -149,6 +152,8 @@ class PhotoServer private constructor(
   private fun html(t: String) = newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", t).apply { addHeader("Cache-Control", "no-store") }
 
   companion object {
+    private val PIN_SHAPE = Regex("[0-9]{6}")
+
     fun start(ctx: Context, onSaved: (String?, Int) -> Unit): PhotoServer? = startInternal(ctx, onSaved, null)
     fun startUpdate(ctx: Context, hooks: UpdateHooks): PhotoServer? = startInternal(ctx, { _, _ -> }, hooks)
     fun startKey(ctx: Context, hooks: KeyHooks): PhotoServer? = startInternal(ctx, { _, _ -> }, null, hooks)

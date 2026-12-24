@@ -252,6 +252,8 @@ private fun PowBurst(i: Int, drv: FocusDriver) {
 @Composable
 private fun AppPanel(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusDriver, fx: StyleFx, nav: StyleNav, t: State<Float>) {
   val item = items[i]
+  // Which hand-drawn outline to show. Derived, so a panel is only redrawn when the outline changes, not on every ambient tick.
+  val boil = remember(i, drv, t) { derivedStateOf { if (drv.k(i) > 0.5f) (t.value * 8f).toInt() % 3 else 0 } }
   Box(Modifier.zIndex(if (drv.focused == i) 2f else 0f).size(PanelW, PanelH)
     .graphicsLayer {
       val e = StyleDecel.transform(stagger(fx.enter.value, 0.2f, 0.035f, i, 0.4f))
@@ -277,9 +279,7 @@ private fun AppPanel(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusDri
       val ink = Stroke(4.dp.toPx(), join = StrokeJoin.Round)
       onDrawWithContent {
         drawContent()
-        val k = drv.k(i)
-        val v = if (k > 0.5f) ((t.value * 8f).toInt() % 3) else 0
-        drawPath(boilPaths[v], InkBlack, style = ink)
+        drawPath(boilPaths[boil.value], InkBlack, style = ink)
       }
     }, Alignment.TopCenter) {
     ItemArt(item, Modifier.padding(top = 14.dp).size(62.dp).clip(RoundedCornerShape(14.dp)).border(3.dp, InkBlack, RoundedCornerShape(14.dp)))

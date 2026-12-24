@@ -148,6 +148,18 @@ object Updater {
     return id
   }
 
+  /**
+   * The system's install prompt from a status callback, or null if it isn't one. MainActivity is exported, so any app can
+   * send [ACTION_STATUS]; without this check it could make the launcher open an arbitrary (even private) screen for it.
+   */
+  fun confirmIntent(i: Intent, self: String): Intent? {
+    if (i.action?.startsWith("android.content.pm.action.CONFIRM") != true) return null
+    if (i.component?.packageName == self || i.`package` == self) return null
+    val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+      Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+    return Intent(i).apply { selector = null; flags = flags and grants.inv() }
+  }
+
   fun downloadFile(ctx: Context) = File(File(ctx.cacheDir, "updates").apply { mkdirs() }, "github.apk")
   fun pendingFile(ctx: Context) = File(File(ctx.cacheDir, "updates").apply { mkdirs() }, "verified.apk")
 }

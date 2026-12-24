@@ -62,12 +62,13 @@ fun NeonHome(env: HomeEnv) {
         Baked.argb(1f, c.red + d, c.green + d, c.blue + d)
       }
       val starsX = FloatArray(70) { hash01(it, 11) }; val starsY = FloatArray(70) { hash01(it, 12) * hash01(it, 13) * 0.85f }
+      val rate = FloatArray(70) { 0.6f + hash01(it, 14) * 1.6f }; val rad = FloatArray(70) { (0.6f + hash01(it, 15) * 1.1f).dp.toPx() }
       onDrawBehind {
         drawImage(sky, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), (size.height * HORIZON).toInt() + 4), filterQuality = FilterQuality.Low)
         val tt = t.value
         for (i in starsX.indices) {
-          val a = (0.35f + 0.45f * kotlin.math.sin(tt * (0.6f + hash01(i, 14) * 1.6f) + i)).coerceIn(0f, 1f) * (1f - starsY[i] / 0.85f)
-          drawCircle(Color.White, (0.6f + hash01(i, 15) * 1.1f).dp.toPx(), Offset(starsX[i] * size.width, starsY[i] * size.height * HORIZON), alpha = a)
+          val a = (0.35f + 0.45f * kotlin.math.sin(tt * rate[i] + i)).coerceIn(0f, 1f) * (1f - starsY[i] / 0.85f)
+          drawCircle(Color.White, rad[i], Offset(starsX[i] * size.width, starsY[i] * size.height * HORIZON), alpha = a)
         }
       }
     })
@@ -93,6 +94,7 @@ fun NeonHome(env: HomeEnv) {
     Box(Modifier.fillMaxSize().drawWithCache {
       val hy = horizonY(size.height); val fh = size.height - hy
       val floor = Brush.verticalGradient(listOf(Color(0xFF2B0040), Color(0xFF12001F)), startY = hy, endY = size.height)
+      val haze = Brush.verticalGradient(listOf(Color(0x00FF3DCB), Color(0x55FF3DCB), Color(0x00FF3DCB)), startY = hy - 14.dp.toPx(), endY = hy + 18.dp.toPx())
       val wide = 5.dp.toPx(); val thin = 1.4.dp.toPx()
       onDrawBehind {
         drawRect(floor, Offset(0f, hy), Size(size.width, fh))
@@ -116,8 +118,7 @@ fun NeonHome(env: HomeEnv) {
           }
         }
         // horizon haze
-        drawRect(Brush.verticalGradient(listOf(Color(0x00FF3DCB), Color(0x55FF3DCB), Color(0x00FF3DCB)), startY = hy - 14.dp.toPx(), endY = hy + 18.dp.toPx()),
-          Offset(0f, hy - 14.dp.toPx()), Size(size.width, 32.dp.toPx()))
+        drawRect(haze, Offset(0f, hy - 14.dp.toPx()), Size(size.width, 32.dp.toPx()))
       }
     })
     NeonSun(t, Modifier.align(Alignment.TopCenter).offset(y = (540 * HORIZON).dp), reflect = true)

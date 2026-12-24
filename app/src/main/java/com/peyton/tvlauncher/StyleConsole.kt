@@ -46,15 +46,13 @@ private val ConsoleAccent = Color(0xFF3DDC97)
 
 /** Tiny pre-blurred copies of app art for the hero backdrop (two bilinear down-steps ≈ a wide box blur). */
 private object HeroBlur {
-  private val cache = HashMap<String, ImageBitmap>()
+  private val cache = ArtCache()
   fun of(item: StyleItem): ImageBitmap? {
     val src = item.app?.banner ?: item.app?.tile ?: return null
-    return synchronized(cache) {
-      cache.getOrPut(item.key) {
-        val b = src.asAndroidBitmap()
-        val mid = android.graphics.Bitmap.createScaledBitmap(b, 96, (96f * b.height / b.width).toInt().coerceAtLeast(8), true)
-        android.graphics.Bitmap.createScaledBitmap(mid, 24, (24f * b.height / b.width).toInt().coerceAtLeast(4), true).asImageBitmap()
-      }
+    return cache.get(item.key, src) {
+      val b = src.asAndroidBitmap()
+      val mid = android.graphics.Bitmap.createScaledBitmap(b, 96, (96f * b.height / b.width).toInt().coerceAtLeast(8), true)
+      android.graphics.Bitmap.createScaledBitmap(mid, 24, (24f * b.height / b.width).toInt().coerceAtLeast(4), true).asImageBitmap()
     }
   }
 }
@@ -81,7 +79,7 @@ fun ConsoleHome(env: HomeEnv) {
     Crossfade(drv.focused, animationSpec = tween(650), label = "hero") { i ->
       val item = items.getOrNull(i) ?: return@Crossfade
       Box(Modifier.fillMaxSize()) {
-        val blur = remember(item.key) { HeroBlur.of(item) }
+        val blur = remember(item) { HeroBlur.of(item) }
         if (blur != null) Image(blur, null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.15f; scaleY = 1.15f }, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
         else Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(item.tint, Color(0xFF07090C)), Offset(1400f, 200f), 1600f)))
         // sharp key art on the right, melting into the backdrop
@@ -195,7 +193,7 @@ fun ConsoleHome(env: HomeEnv) {
       val clip = Path()   // reused every frame of the launch
       onDrawBehind {
       val l = fx.launch.value; val i = fx.launching
-      if (l <= 0f || i < 0) return@onDrawBehind
+      if (l <= 0f || i !in items.indices) return@onDrawBehind
       val e = StyleDecel.transform((l / 0.8f).coerceIn(0f, 1f))
       val stride = (TileW + TileGap).toPx()
       val x0 = RowStart.toPx() + (i - scroll(screenWdp)) * stride; val y0 = (RowTop + 14.dp).toPx()

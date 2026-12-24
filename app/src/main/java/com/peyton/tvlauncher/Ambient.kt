@@ -88,33 +88,38 @@ fun pairPanel(w: Int, h: Int): Pair<Float, Float> { val m = h * 0.034f; val gap 
 @Composable
 fun AmbientScreen(photos: List<Photo>, src: AmbientSource, weather: Weather?, use24h: Boolean, celsius: Boolean, clock: ClockLook? = null, enhance: Boolean = false, place: String = "") {
   var slides by remember { mutableStateOf(listOf<Shown>()) }
+  val nextId = remember { intArrayOf(0) }   // outlives the effect: ids stay unique when the photo list changes
   BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
     val sw = constraints.maxWidth; val sh = constraints.maxHeight
     LaunchedEffect(photos, enhance, sw, sh) {
       if (photos.isEmpty() || sw <= 0) return@LaunchedEffect
-      var id = 0; var misses = 0
+      var misses = 0
       while (true) {
         val plan = withContext(Dispatchers.IO) { AmbientPlan.build(photos.shuffled().map { it to src.photoMeta(it) }) }
         if (plan.isEmpty()) break
+        var shown = 0
         for (spec in plan) {
-          val s = withContext(Dispatchers.Default) { try { prepare(src, spec, id++, sw, sh, enhance) } catch (_: Throwable) { null } }
+          val s = withContext(Dispatchers.Default) { try { prepare(src, spec, nextId[0]++, sw, sh, enhance) } catch (_: Throwable) { null } }
           if (s == null) { if (++misses > plan.size * 2 && slides.isEmpty()) return@LaunchedEffect; continue }
+          shown++
           slides = (slides + s).takeLast(2)
           delay((SLIDE_MS - FADE_MS).toLong())
         }
+        if (shown == 0) delay(SLIDE_MS.toLong())   // every photo failed (deleted, unreadable): don't spin on re-planning
       }
     }
-    slides.forEach { s -> key(s.id) { SlideView(s) } }
+    slides.forEach { s -> key(s.id) { SlideView(s) { slides = slides.dropWhile { it.id != s.id } } } }
     AmbientOverlay(weather, use24h, celsius, clock, place)
   }
 }
 
 @Composable
-private fun SlideView(s: Shown) {
+private fun SlideView(s: Shown, onShown: () -> Unit) {
   val fade = remember { Animatable(0f) }
   val p = remember { Animatable(0f) }
   LaunchedEffect(s.id) {
-    launch { fade.animateTo(1f, tween(FADE_MS)) }
+    // Once this slide covers the screen the one below is dropped: no double overdraw, and its bitmap is free before the next decode.
+    launch { fade.animateTo(1f, tween(FADE_MS)); onShown() }
     p.animateTo(1f, tween(SLIDE_MS + FADE_MS * 2, easing = LinearEasing))
   }
   val d = LocalDensity.current
@@ -178,7 +183,7 @@ private fun AmbientOverlay(weather: Weather?, use24h: Boolean, celsius: Boolean,
   LaunchedEffect(Unit) { delay(4500); hint = false }
   val hintA by animateFloatAsState(if (hint) 1f else 0f, tween(900), label = "h")
   Box(Modifier.fillMaxSize()) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xB3000000))))
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.45f).background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xB3000000))))
     Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 64.dp + nudgeX, end = 64.dp - nudgeX, bottom = 52.dp + nudgeY), verticalAlignment = Alignment.Bottom) {
       if (clock != null) ClockFace(clock, use24h, scale = if (clock.style == ClockStyle.CORNER) 1.4f else 0.8f, align = Alignment.Start)
       else Column {

@@ -2,6 +2,14 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 4.6.3 (build 21)
+
+- Weather: a forecast restored after a restart is refreshed right away instead of passing for a new one, failed fetches are retried within a minute, and the screensaver keeps its forecast current.
+- Dock: moving an app skips favorites that are hidden or uninstalled, those no longer count toward a full dock, and an app stays in place while the Play Store updates it. A one-off countdown whose date has passed counts the days since.
+- Phone uploads: browser icon requests no longer use up code attempts, and the API.Bible key screen starts its server again if you leave and quickly come back.
+- Security: the launcher only opens the system's own install prompt when Android reports on an update.
+- Smoother: the ambient slideshow keeps one full-screen photo layer between fades (it was two), styled homes do less work per animation frame, app icons aren't re-decoded when memory runs low, and Recent apps reads only new activity.
+
 ## 4.6.2 (build 20)
 
 - All apps takes focus when the app list arrives late. Minimal layout recovers if Android sends a key release to another window.

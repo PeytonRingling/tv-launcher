@@ -320,6 +320,14 @@ object Baked {
     ((a.coerceIn(0f, 1f) * 255).toInt() shl 24) or ((r.coerceIn(0f, 1f) * 255).toInt() shl 16) or ((g.coerceIn(0f, 1f) * 255).toInt() shl 8) or (b.coerceIn(0f, 1f) * 255).toInt()
 }
 
+/** One derived bitmap per item, remade when its source art changes (app update). Holds the source weakly, so a memory trim can free it. */
+class ArtCache {
+  private class Entry(val src: java.lang.ref.WeakReference<ImageBitmap>?, val out: ImageBitmap)
+  private val map = HashMap<String, Entry>()
+  @Synchronized fun get(key: String, src: ImageBitmap?, make: () -> ImageBitmap): ImageBitmap =
+    map[key]?.takeIf { it.src?.get() === src }?.out ?: make().also { map[key] = Entry(src?.let { s -> java.lang.ref.WeakReference(s) }, it) }
+}
+
 /** Tiny smooth value noise for baked textures. */
 fun vnoise(x: Float, y: Float, salt: Int = 0): Float {
   val xi = kotlin.math.floor(x).toInt(); val yi = kotlin.math.floor(y).toInt(); val xf = x - xi; val yf = y - yi

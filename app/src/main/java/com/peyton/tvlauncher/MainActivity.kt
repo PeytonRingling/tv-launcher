@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -233,6 +234,8 @@ class MainActivity : ComponentActivity(), Actions {
   private var trimmed = false
   private val packages = object : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: android.content.Context, intent: Intent) {
+      // First half of an app update: ADDED/REPLACED follows. Reloading now would blink the app out of the dock.
+      if (intent.action == Intent.ACTION_PACKAGE_REMOVED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
       dirtyApps = true
       if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) reloadApps(250) else loadJob?.cancel()
     }
@@ -248,8 +251,9 @@ class MainActivity : ComponentActivity(), Actions {
     super.onTrimMemory(level)
     if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
       level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
-    lifecycleScope.launch(Dispatchers.IO) { Apps.trim() }
+    // While visible the UI holds the same bitmaps: dropping the memo would free nothing and force a full icon re-decode.
     if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+      lifecycleScope.launch(Dispatchers.IO) { Apps.trim() }
       loadJob?.cancel()
       wallJob?.cancel()
       dailyPhoto.invalidate()
@@ -574,7 +578,7 @@ class MainActivity : ComponentActivity(), Actions {
 
   override fun onStop() {
     stopPhotoServerNow()   // never leave the server running in the background
-    keyGen++; keyServer?.stop(); keyServer = null
+    closeKeyServer()
     // Keep the update server only while the system install prompt is covering us, so the phone sees the result.
     if (st.update?.phase != UpdatePhase.CONFIRM && st.update?.phase != UpdatePhase.INSTALLING) stopUpdateServer()
     super.onStop()
@@ -649,7 +653,7 @@ class MainActivity : ComponentActivity(), Actions {
     val cred = store.cred ?: return null
     if (st.verse == null) st.verseStatus = null   // "Getting today's verse…" while the first pass runs
     verseJob = lifecycleScope.launch {
-      val err = withContext(Dispatchers.IO) { VerseSync.run(store, cred, java.time.LocalDate.now()) }
+      val err = withContext(Dispatchers.IO) { VerseSync.run(store, cred, java.time.LocalDate.now()) { isActive && store.cred == cred } }
       st.verseStatus = err
       st.verse = withContext(Dispatchers.IO) { store.get(java.time.LocalDate.now()) }
     }
@@ -706,11 +710,10 @@ class MainActivity : ComponentActivity(), Actions {
     keyStarting = true
     val gen = keyGen
     lifecycleScope.launch(kotlinx.coroutines.NonCancellable) {
-      val srv = withContext(Dispatchers.IO) { PhotoServer.startKey(this@MainActivity, keyHooks) }
-      keyStarting = false
+      val (srv, ip) = withContext(Dispatchers.IO) { PhotoServer.startKey(this@MainActivity, keyHooks) to PhotoServer.lanAddress() }
+      if (gen == keyGen) keyStarting = false   // else stopKeyServer already reset it (and a new start may be running)
       if (gen != keyGen || st.screen != Screen.VERSE_KEY) { withContext(Dispatchers.IO) { srv?.stop() }; return@launch }
       keyServer = srv
-      val ip = withContext(Dispatchers.IO) { PhotoServer.lanAddress() }
       setKeyUi {
         when {
           srv == null -> it.copy(url = null, serverError = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
@@ -721,9 +724,10 @@ class MainActivity : ComponentActivity(), Actions {
     }
   }
 
+  private fun closeKeyServer() { keyGen++; keyStarting = false; keyServer?.stop(); keyServer = null }
+
   override fun stopKeyServer() {
-    keyGen++
-    keyServer?.stop(); keyServer = null
+    closeKeyServer()
     st.keyUi = null
   }
 
@@ -808,7 +812,7 @@ class MainActivity : ComponentActivity(), Actions {
     val msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)
     when (status) {
       android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-        @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { Updater.confirmIntent(it, packageName) }
         setUpdate { it.copy(phase = UpdatePhase.CONFIRM, message = "Confirm the update on the TV: choose Update / Install.") }
         if (confirm == null || !start(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) setUpdate { it.copy(phase = UpdatePhase.ERROR, message = "The TV didn't show the install prompt.") }
       }

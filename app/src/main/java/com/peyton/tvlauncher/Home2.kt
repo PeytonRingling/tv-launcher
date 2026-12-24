@@ -177,10 +177,10 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
       val close = { st.menuFor = null }
       val items = buildList {
         add(MenuItem("Open", Icons.Filled.PlayArrow) { close(); actions.launch(app) })
-        if (!fav && st.favorites.size >= MAX_DOCK)
+        if (!fav && st.dockFull)
           add(MenuItem("Dock full · Edit dock", Icons.Filled.Edit) { enterDockEdit(st, null) })
         else add(MenuItem(if (fav) "Remove from dock" else "Add to dock", if (fav) Icons.Filled.Clear else Icons.Filled.Star) { st.toggleFav(app.pkg); close() })
-        if (fav || st.favorites.size < MAX_DOCK) add(MenuItem("Edit dock", Icons.Filled.Edit) { enterDockEdit(st, app.pkg.takeIf { fav }) })
+        if (fav || !st.dockFull) add(MenuItem("Edit dock", Icons.Filled.Edit) { enterDockEdit(st, app.pkg.takeIf { fav }) })
         add(MenuItem("Hide app", Icons.Filled.Lock) { st.hide(app.pkg); if (lastApp?.endsWith(app.pkg) == true) lastApp = null; close() })
         add(MenuItem("App info", Icons.Filled.Info) { close(); actions.appInfo(app) })
         add(MenuItem("Cancel", Icons.Filled.ArrowBack) { close() })

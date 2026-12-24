@@ -188,7 +188,9 @@ class Prefs(ctx: Context) {
     set(v) = sp.edit().putString("weatherPlace", v?.let { "${it.zip}|${it.city.replace("|", " ")}|${it.state.replace("|", " ")}|${it.lat}|${it.lon}" }).apply()
   var weatherJson: String?
     get() = sp.getString("weatherJson", null)
-    set(v) = sp.edit().putString("weatherJson", v).apply()
+    set(v) = sp.edit().putString("weatherJson", v).putLong("weatherAt", if (v == null) 0L else System.currentTimeMillis()).apply()
+  /** When [weatherJson] was fetched (0 = unknown), so a forecast restored on a cold start isn't mistaken for a fresh one. */
+  val weatherAt: Long get() = sp.getLong("weatherAt", 0L)
 }
 
 // ---------------------------------------------------------------- Weather (Open-Meteo, no key)
@@ -212,7 +214,14 @@ object WeatherApi {
     try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
   } catch (_: Exception) { null }
 
-  fun parse(json: String?): Weather? = try {
+  /** Forecasts are refreshed once they are this old. */
+  const val FRESH_MS = 25 * 60_000L
+  /** Milliseconds until a forecast fetched [at] needs a refresh (0 = now). A clock that went backwards counts as stale. */
+  fun freshFor(at: Long?, now: Long = System.currentTimeMillis()): Long =
+    if (at == null || at > now) 0L else (at + FRESH_MS - now).coerceAtLeast(0L)
+
+  /** [at]: when the JSON was fetched. */
+  fun parse(json: String?, at: Long = System.currentTimeMillis()): Weather? = try {
     val o = JSONObject(json!!); val cur = o.getJSONObject("current"); val d = o.getJSONObject("daily")
     val hours = ArrayList<Hour>()
     o.optJSONObject("hourly")?.let { h ->
@@ -233,7 +242,7 @@ object WeatherApi {
     }
     Weather(cur.getDouble("temperature_2m"), cur.getInt("weather_code"),
       d.getJSONArray("temperature_2m_max").getDouble(0), d.getJSONArray("temperature_2m_min").getDouble(0),
-      cur.optInt("is_day", 1) == 1, System.currentTimeMillis(), hours, days)
+      cur.optInt("is_day", 1) == 1, at, hours, days)
   } catch (_: Exception) { null }
 
   fun describe(code: Int) = when (code) {
@@ -375,7 +384,7 @@ class LauncherState(private val prefs: Prefs) {
   var screen by mutableStateOf(Screen.HOME)
   var ambient by mutableStateOf(false)
   var place by mutableStateOf(prefs.weatherPlace)
-  var weather by mutableStateOf(if (prefs.weatherPlace != null) WeatherApi.parse(prefs.weatherJson) else null)
+  var weather by mutableStateOf(if (prefs.weatherPlace != null) WeatherApi.parse(prefs.weatherJson, prefs.weatherAt) else null)
   // ---- Verse of the day (API.Bible). Today's cached verse is read before the first frame, so the card never pops in.
   var verseKey by mutableStateOf(prefs.verse.hasKey)
   var verseAbbr by mutableStateOf(prefs.verse.abbr)
@@ -501,11 +510,24 @@ class LauncherState(private val prefs: Prefs) {
     }
   }
   fun isFav(pkg: String) = pkg in favorites
-  fun toggleFav(pkg: String) = updateFavorites(if (isFav(pkg)) favorites - pkg else favorites + pkg)
+  /** No room for another dock app. Hidden / uninstalled favourites don't take up a visible place. */
+  val dockFull: Boolean get() = favoriteApps.size >= MAX_DOCK
+  fun toggleFav(pkg: String) {
+    if (isFav(pkg)) return updateFavorites(favorites - pkg)
+    if (favorites.size < MAX_DOCK) return updateFavorites(favorites + pkg)
+    // Full only because of favourites that aren't shown: the last of those makes room.
+    val shown = favoriteApps.mapTo(HashSet()) { it.pkg }
+    val spare = favorites.lastOrNull { it !in shown } ?: return
+    updateFavorites(favorites - spare + pkg)
+  }
+  /** Moves past the next *visible* dock app, so hidden / uninstalled favourites never swallow a key press. */
   fun moveFav(pkg: String, delta: Int) {
-    val l = favorites.toMutableList(); val i = l.indexOf(pkg); val j = i + delta
-    if (i < 0 || j !in l.indices) return
-    l.removeAt(i); l.add(j, pkg); updateFavorites(l)
+    val shown = favoriteApps.map { it.pkg }.takeIf { pkg in it } ?: favorites
+    val i = shown.indexOf(pkg)
+    if (i < 0 || delta == 0) return
+    val target = shown.getOrNull(i + delta) ?: return
+    val l = favorites.toMutableList(); l.remove(pkg)
+    l.add(l.indexOf(target) + if (delta > 0) 1 else 0, pkg); updateFavorites(l)
   }
   fun hide(pkg: String) { hidden = hidden + pkg; prefs.hidden = hidden }
   fun unhide(pkg: String) { hidden = hidden - pkg; prefs.hidden = hidden }
@@ -555,29 +577,27 @@ object MyPhotos {
   fun store(ctx: Context, src: java.io.File): Stored {
     val d = dir(ctx)
     synchronized(slots) { if (slots.get() < 0) slots.set(d.list()?.size ?: 0); if (slots.get() >= MAX_PHOTOS) return Stored(null, "The TV already has $MAX_PHOTOS photos. Delete some first."); slots.incrementAndGet() }
-    var ok = false
+    var ok = false; var tmp: java.io.File? = null
     try {
       if (ctx.filesDir.usableSpace < 300L * 1024 * 1024) return Stored(null, "The TV is low on storage.")
       val name = "${System.currentTimeMillis()}_${seq.incrementAndGet() % 1000}_${(100..999).random()}.jpg"
-      val out = java.io.File(d, name)
+      val out = java.io.File(d, name); tmp = java.io.File(d, ".$name.part")
       val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(src.path, o)
       val upright = try { android.media.ExifInterface(src.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) <= 1 } catch (_: Exception) { true }
       if (o.outMimeType == "image/jpeg" && o.outWidth > 0 && maxOf(o.outWidth, o.outHeight) <= LONG_EDGE + 16 && upright) {
-        val tmp = java.io.File(d, ".$name.part")
         if (!src.renameTo(tmp)) src.copyTo(tmp, true)
-        if (!tmp.renameTo(out)) { tmp.delete(); return Stored(null, "Couldn't save on the TV.") }
+        if (!tmp.renameTo(out)) return Stored(null, "Couldn't save on the TV.")
         ok = true; return Stored(out, fastPath = true)
       }
       decodeGate.acquire()
       try {
         val bmp = decodeScaled(src, LONG_EDGE) ?: return Stored(null, "Unsupported image.")
-        val tmp = java.io.File(d, ".$name.part")
-        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        val written = tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
         bmp.recycle()
-        if (!tmp.renameTo(out)) { tmp.delete(); return Stored(null, "Couldn't save on the TV.") }
+        if (!written || !tmp.renameTo(out)) return Stored(null, "Couldn't save on the TV.")
         ok = true; return Stored(out)
       } finally { decodeGate.release() }
-    } finally { if (!ok) slots.decrementAndGet() }
+    } finally { if (!ok) { tmp?.delete(); slots.decrementAndGet() } }   // also when the disk fills up mid-write
   }
 
   /** Kept for callers/tests that just want a yes/no. */
