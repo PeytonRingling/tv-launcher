@@ -75,6 +75,8 @@ interface Actions : AmbientSource {
   fun sleepTimer() {}
   fun startSleep(minutes: Int) {}
   fun removeCalendar() {}
+  /** Leaves [PlainHome]. */
+  fun normalHome() {}
   /** A switch in Settings › Privacy changed. */
   fun netChanged() {}
   /** Forgets the key and deletes every cached verse. */
@@ -91,7 +93,7 @@ interface Actions : AmbientSource {
 fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime.CompositionLocalProvider(LocalScreenReader provides st.screenReader) {
   Box(Modifier.fillMaxSize().background(Color.Black)) {
     when (st.screen) {
-      Screen.HOME -> HomeV2(st, actions)
+      Screen.HOME -> if (st.plain) PlainHome(st, actions) else HomeV2(st, actions)
       Screen.SETTINGS -> SettingsScreen(st, actions)
       Screen.PHONE_UPLOAD -> PhoneUploadScreen(st, actions)
       Screen.MY_PHOTOS -> MyPhotosScreen(st, actions)

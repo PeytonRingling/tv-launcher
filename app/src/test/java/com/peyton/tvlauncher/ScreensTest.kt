@@ -1001,6 +1001,18 @@ class ScreensTest {
     assertEquals("focus didn't move", "arcade:com.google.android.youtube.tv", focusedTag())
   }
 
+  @Test fun plainHome() = shot41("X1_plain_home", state()) { it.versionLabel = "5.3 (build 30)"; it.plain = true }
+  @Test fun plainHomeKids() {
+    val st = state(); st.setKidsPin("1234"); st.toggleKidsApp("com.netflix.ninja"); st.startKids(); st.plain = true
+    var opened: AppEntry? = null; var again = 0
+    val a = object : Actions by actions { override fun launch(app: AppEntry) { opened = app }; override fun normalHome() { again++ } }
+    rule.mainClock.autoAdvance = false; rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, a) } }; settle(4)
+    fun press(k: Key) { rule.onRoot().performKeyInput { pressKey(k) }; settle(2) }
+    press(Key.DirectionCenter); assertEquals(1, again)
+    press(Key.DirectionDown); press(Key.DirectionCenter); assertTrue("update asks for the PIN", st.kidsPrompt); assertEquals(Screen.HOME, st.screen)
+    st.kidsPrompt = false; settle(4); repeat(5) { press(Key.DirectionDown) }; press(Key.DirectionCenter)
+    assertEquals("com.netflix.ninja", opened?.pkg)
+  }
   @Test fun diagnosticsScreen() = shot("../remote/diagnostics", state()) { it.screen = Screen.HEALTH }
 
   @Test fun remoteKeyTestScreen() {

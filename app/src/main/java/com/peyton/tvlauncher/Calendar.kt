@@ -293,8 +293,9 @@ internal class CalendarController(private val activity: MainActivity, private va
             val wait = store.at + CalendarFeed.EVERY_MS - System.currentTimeMillis()
             if (wait in 1..CalendarFeed.EVERY_MS) { delay(wait); continue }
             val links = store.links
-            val ok = withContext(Dispatchers.IO) { links.withIndex().map { (i, l) -> runCatching { store.update(i, l, CalendarFeed.fetch(l)) }.isSuccess }.all { it } }
-            if (st.calendar != null) st.calendar = store.events()
+            val (ok, events) = withContext(Dispatchers.IO) { links.withIndex().map { (i, l) -> runCatching { store.update(i, l, CalendarFeed.fetch(l)) }.isSuccess }.all { it } to store.events() }
+            if (store.links != links) continue   // changed on the phone meanwhile, which already showed its events
+            if (st.calendar != null) st.calendar = events
             if (ok) store.done(System.currentTimeMillis()) else delay(CalendarFeed.RETRY_MS)
           }
         }

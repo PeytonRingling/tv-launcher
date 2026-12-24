@@ -23,7 +23,7 @@ object KidsTime {
   enum class Stop(val title: String) { LIMIT("Time's up for today"), BEDTIME("It's bedtime") }
 
   fun limit(sp: SharedPreferences) = sp.getInt(LIMIT, 0)
-  fun bed(sp: SharedPreferences) = NightLook(sp.getBoolean(BED, false), sp.getInt(BED_START, 20 * 60), sp.getInt(BED_END, 7 * 60))
+  fun bed(sp: SharedPreferences) = NightLook(sp.getBoolean(BED, false), sp.getInt(BED_START, 20 * 60).coerceIn(0, 1439), sp.getInt(BED_END, 7 * 60).coerceIn(0, 1439))
   /** Is there anything to watch the clock for? */
   fun counts(sp: SharedPreferences) = Kids.on(sp) && (limit(sp) > 0 || sp.getBoolean(BED, false))
   internal fun used(sp: SharedPreferences, now: LocalDateTime) = if (sp.getLong(DAY, -1L) == now.toLocalDate().toEpochDay()) sp.getLong(USED, 0L) else 0L

@@ -2,8 +2,10 @@ package com.peyton.tvlauncher
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -26,12 +29,22 @@ object LauncherHealth {
     val prefs = ctx.applicationContext.getSharedPreferences("health", Context.MODE_PRIVATE)
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       try {
-        prefs.edit().putString("type", error.javaClass.simpleName.take(64))
-          .putLong("at", System.currentTimeMillis()).commit()
+        record(prefs, error, SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis())
       } finally { previous.uncaughtException(thread, error) }
     }
     installed = true
   }
+
+  private const val STREAK = "streak"
+  const val QUICK_MS = 60_000L
+  /** [up]: how long the process had been running. Only a crash soon after starting continues a streak. */
+  internal fun record(p: SharedPreferences, error: Throwable, up: Long) = p.edit().putString("type", error.javaClass.simpleName.take(64)).putLong("at", System.currentTimeMillis())
+    .putInt(STREAK, if (up < QUICK_MS) p.getInt(STREAK, 0) + 1 else 1).commit()
+  private fun sp(ctx: Context) = ctx.getSharedPreferences("health", Context.MODE_PRIVATE)
+  /** It crashed, started again and soon crashed again: open [PlainHome] instead of crashing forever. */
+  fun keepsCrashing(ctx: Context) = sp(ctx).getInt(STREAK, 0) >= 2
+  /** Ran well for a while, a new version, or the user wants the normal Home back. */
+  fun forgive(ctx: Context) { if (sp(ctx).contains(STREAK)) sp(ctx).edit().remove(STREAK).apply() }
 
   /** Everything on the Diagnostics screen as text, for the phone page. */
   fun report(ctx: Context, st: LauncherState): String = (listOf("TV Launcher" to st.versionLabel, "Android" to "${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}",
@@ -95,6 +108,37 @@ fun HealthScreen(st: LauncherState) {
         ctx.getSharedPreferences("health", Context.MODE_PRIVATE).edit().clear().apply()
         rows = rows.map { if (it.first == "Last crash") it.first to "None recorded" else it }
       })
+    }
+  }
+}
+
+/**
+ * Shown instead of Home after repeated crashes. Shares as little as possible with it: no cards, artwork, wallpaper or
+ * background work, only a list. Kids mode still applies, and nothing the user set is changed.
+ */
+@Composable
+fun PlainHome(st: LauncherState, actions: Actions) {
+  val first = remember { FocusRequester() }
+  LaunchedEffect(st.homeTick, st.kidsPrompt, st.kidsMore) { if (!st.kidsPrompt && !st.kidsMore) { delay(50); tryFocus(first) } }
+  Box(Modifier.fillMaxSize()) {
+    Backdrop(null)
+    Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 44.dp)) {
+      Column(Modifier.width(300.dp)) {
+        T("Plain Home", 42.sp, weight = FontWeight.ExtraLight)
+        T("TV Launcher closed unexpectedly more than once, so it opened without cards, wallpaper and background updates.", 14.sp, Modifier.padding(top = 12.dp), color = Ink.copy(alpha = 0.75f), maxLines = 6)
+        T("Your settings are unchanged. If your normal Home closes again, install an update.", 14.sp, Modifier.padding(top = 12.dp), color = Ink.copy(alpha = 0.75f), maxLines = 5)
+      }
+      Spacer(Modifier.width(36.dp))
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        SettingRow("Open my normal Home", "Try again", { actions.normalHome() }, fr = first)
+        SettingRow("Update launcher", st.versionLabel, { st.screen = Screen.UPDATE })
+        SettingRow("Diagnostics", "Last crash", { st.screen = Screen.HEALTH })
+        SettingRow("TV Launcher settings", "", { st.screen = Screen.SETTINGS })
+        SettingRow("Android settings", "", { actions.systemSettings() })
+        T("APPS", 12.sp, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.5f), spacing = 2.sp)
+        st.visibleApps.forEach { a -> key(a.pkg) { SettingRow(a.label, "", { actions.launch(a) }) } }
+        Spacer(Modifier.height(40.dp))
+      }
     }
   }
 }

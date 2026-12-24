@@ -46,5 +46,7 @@ jobs:
             if curl --fail --location --retry 2 --max-time 120 "$base/$path/$jar" -o "$jar"; then break; fi
           done
           echo "7d7c075c4194778786c3e00e7aaa4f44feb6a5be68c0b194f5043a762c3f0927  $jar" | sha256sum --check
+      - name: Check the phone page's encryption
+        run: node tools/check-seal.js
       - name: Run unit and Robolectric UI tests
         run: ./gradlew --max-workers=2 -PAPI_BIBLE_KEY= :app:testDebugUnitTest
