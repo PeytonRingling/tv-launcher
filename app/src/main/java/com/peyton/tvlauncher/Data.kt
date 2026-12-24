@@ -434,6 +434,8 @@ class LauncherState(private val prefs: Prefs) {
   fun noteUpdate(last: Long) { if (newsFrom == null && News.since(last).isNotEmpty()) { newsFrom = last; prefs.sp.edit().putLong("newsFrom", last).apply() } }
   fun newsSeen() { if (newsFrom != null) { newsFrom = null; prefs.sp.edit().remove("newsFrom").apply() } }
   var ambient by mutableStateOf(false)
+  /** Left and Right on the ambient screen: up for the next photo, down for the one before. */
+  var ambientStep by mutableIntStateOf(0)
   var place by mutableStateOf(prefs.weatherPlace)
   // ---- Settings › System › Privacy. [Net.open] enforces the stored switches; these mirror them so the screen follows.
   var netOn by mutableStateOf(prefs.sp.getBoolean(Net.ON, true)); private set
@@ -747,7 +749,9 @@ object MyPhotos {
   fun makeThumb(ctx: Context, f: java.io.File, bmp: Bitmap) {
     val sc = 480f / maxOf(bmp.width, bmp.height)
     val th = Bitmap.createScaledBitmap(bmp, (bmp.width * sc).toInt().coerceAtLeast(1), (bmp.height * sc).toInt().coerceAtLeast(1), true)
-    java.io.File(thumbs(ctx), f.name).outputStream().use { th.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+    // Written aside first: a half-written preview would never be made again.
+    val part = java.io.File(thumbs(ctx), ".${f.name}.part")
+    part.outputStream().use { th.compress(Bitmap.CompressFormat.JPEG, 82, it) }; part.renameTo(java.io.File(thumbs(ctx), f.name))
     if (th !== bmp) th.recycle()
   }
   fun resetCount() { synchronized(slots) { slots.set(-1) } }

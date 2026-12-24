@@ -115,6 +115,27 @@ class LogicTest {
     val (sBig, _, _) = Crop.kenBurns(1f, NRect(0.1f, 0.1f, 0.9f, 0.9f), true)
     assertEquals(1f, sBig, 0.02f)                   // a face filling the frame isn't zoomed
   }
+  /** Faces across most of the frame: at full zoom rounding used to make the limits cross and crash the launcher. */
+  @Test fun kenBurnsWithWideGroups() {
+    val r = java.util.Random(1)
+    repeat(20_000) { i ->
+      val f = NRect(r.nextFloat() * 0.2f, r.nextFloat() * 0.2f, 1f - r.nextFloat() * 0.2f, 1f - r.nextFloat() * 0.2f)
+      val (s, tx, ty) = Crop.kenBurns((i % 5) / 4f, f, i % 2 == 0)
+      assertTrue(Crop.window(s, tx, ty).contains(f, 1e-3f))
+    }
+  }
+  @Test fun slideShowGoesBackAndForth() = kotlinx.coroutines.runBlocking {
+    val (a, b, c) = (1..3).map { SlideSpec.Full(Photo(file = "$it")) }
+    var n = 0; val show = SlideShow { if (n++ == 0) listOf(a, b, c) else listOf(c, a, b) }
+    assertEquals(a, show.next()); assertFalse(show.canGoBack); assertEquals(b, show.next()); assertEquals(c, show.next())
+    assertEquals("not the same one twice", a, show.next())
+    assertEquals(c, show.back()); assertEquals(b, show.back()); assertEquals(c, show.next())
+    assertEquals(b, show.back()); show.drop(true); assertEquals("a deleted photo is skipped", a, show.back()); assertFalse(show.canGoBack)
+    assertEquals(c, show.next()); assertEquals(a, show.next()); assertEquals(b, show.next()); show.drop(false); assertTrue(show.canGoBack); assertEquals(c, show.back())
+    assertNull(SlideShow { emptyList() }.next())
+    val one = SlideShow { listOf(a) }; assertEquals(a, one.next()); assertEquals(a, one.next())
+    repeat(200) { show.next() }; assertTrue(show.canGoBack)
+  }
   @Test fun ambientPlanPairsPortraitsSkipsFlagged() {
     fun m(w: Int, h: Int, flag: String? = null, fits: Boolean = true) = PhotoMeta(w, h, emptyList(), .5f, .5f, NRect.FULL, fits, 100f, flag, 0f, 1f, .5f)
     val p = (1..7).map { Photo(file = "/p$it.jpg") }

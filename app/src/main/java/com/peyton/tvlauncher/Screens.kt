@@ -116,7 +116,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime
     val a by animateFloatAsState(if (st.ambient) 1f else 0f, tween(if (st.ambient) 1600 else 350), label = "amb")
     if (st.ambient || a > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha; alpha = a }) {
       AmbientScreen(remember(st.ambientSource, st.myPhotos, st.wallpapers) { Photos.forAmbient(st.ambientSource, st.myPhotos, st.wallpapers) }, actions,
-        if (st.showWeather) st.weather else null, st.use24h, st.celsius, st.clock.takeIf { it.inAmbient }, st.autoEnhance, st.place?.label ?: "")
+        if (st.showWeather) st.weather else null, st.use24h, st.celsius, st.clock.takeIf { it.inAmbient }, st.autoEnhance, st.place?.label ?: "", st.ambientStep)
     }
     AlertBanner(st.alerts, st.use24h, st.ambient || (st.screen == Screen.HOME && !st.allApps && st.dockEdit == null && st.upload?.background != true), Modifier.align(Alignment.TopCenter))
     // Codes have to stay bright enough to scan.
