@@ -469,7 +469,7 @@ class MainActivity : ComponentActivity(), Actions {
       firstFrame.await()
       val list = withContext(Dispatchers.IO) { Recents.query(this@MainActivity) }
       st.usageAccess = list != null
-      if (list != null && list.isNotEmpty()) { st.recents = (list + st.recents).distinct().take(8); st.refreshDrawer() }
+      if (list != null && list.isNotEmpty()) { st.recents = (list + st.recents).distinct().take(8); st.opened(list); st.refreshDrawer() }
     }
   }
 
@@ -565,7 +565,7 @@ class MainActivity : ComponentActivity(), Actions {
       st.wallpapers = builtin
       wallpaperChanged()   // first: the wallpaper must not wait for the photo backfill scan
       delay(4000) // metadata and face detection are not needed to navigate Home
-      withContext(Dispatchers.IO) { Ingest.backfill(this@MainActivity, mine + builtin) }
+      withContext(Dispatchers.IO) { MyPhotos.clean(this@MainActivity); Ingest.backfill(this@MainActivity, mine + builtin) }
     }
   }
 
@@ -610,10 +610,14 @@ class MainActivity : ComponentActivity(), Actions {
 
   private var curBatch: String? = null
   private var refreshJob: Job? = null
+  private var refreshAgain = false
   /** Coalesces list refreshes while a burst of photos arrives. */
   private fun refreshMine() {
+    refreshAgain = true   // a photo that lands while the list is being read needs another look
     if (refreshJob?.isActive == true) return
-    refreshJob = lifecycleScope.launch { delay(400); st.myPhotos = withContext(Dispatchers.IO) { MyPhotos.list(this@MainActivity) } }
+    refreshJob = lifecycleScope.launch {
+      while (refreshAgain) { delay(400); refreshAgain = false; st.myPhotos = withContext(Dispatchers.IO) { MyPhotos.list(this@MainActivity) } }
+    }
   }
 
   private var linger: Job? = null
@@ -928,7 +932,7 @@ class MainActivity : ComponentActivity(), Actions {
     if (!st.online(Net.Service.UPDATES)) return
     val prefs = Prefs(this)
     if (st.gh.phase in setOf(GhPhase.AVAILABLE, GhPhase.CHECKING, GhPhase.DOWNLOADING)) return
-    if (System.currentTimeMillis() - prefs.ghLastCheck < 24 * 60 * 60_000L) return
+    if (System.currentTimeMillis() - prefs.ghLastCheck in 0 until 24 * 60 * 60_000L) return   // a check from "the future" means the clock was wrong
     val vc = installedVc()
     val r = withContext(Dispatchers.IO) { GitHubReleases.fetchLatest(Updater.GH_REPO, Updater.GH_ASSET_PREFIX, vc) }
     // An available update isn't recorded, so a restart re-checks once and the badge comes back.

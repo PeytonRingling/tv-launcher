@@ -90,6 +90,19 @@ class HouseholdTest {
     assertEquals(mapOf("x" to 100, "y" to 5), Drawer.count(mapOf("x" to 199, "y" to 10, "z" to 1), "x"))
   }
 
+  @Test fun newAppsComeFirstUntilOpened() {
+    val ctx = RuntimeEnvironment.getApplication(); fun app(c: Char) = Apps.entry("p.$c", c.uppercase(), null, null, null, false, true)
+    val apps = ('a'..'l').map(::app)
+    val st = LauncherState(Prefs(ctx)); st.updateApps(apps); assertTrue("the first look only takes stock", st.drawerNew.isEmpty())
+    st.noteLaunch("p.c"); st.updateApps(apps + app('x')); assertEquals(setOf("p.x"), st.drawerNew); assertEquals(listOf("p.x", "p.c"), st.drawerRecent.map { it.pkg })
+    val again = LauncherState(Prefs(ctx)); again.updateApps(apps + app('x')); assertEquals("kept over a restart", setOf("p.x"), again.drawerNew)
+    again.allApps = true; again.noteLaunch("p.x"); assertEquals("nothing changes while it's open", setOf("p.x"), again.drawerNew)
+    again.allApps = false; again.refreshDrawer(); assertTrue(again.drawerNew.isEmpty())
+    again.updateApps(apps); again.updateApps(apps + app('x')); assertTrue("gone for a moment during an update", again.drawerNew.isEmpty())
+    again.updateApps(apps + app('x') + app('y')); assertEquals(setOf("p.y"), again.drawerNew); again.opened(listOf("p.y")); assertTrue(LauncherState(Prefs(ctx)).drawerNew.isEmpty())
+    assertEquals(setOf("t", "w"), NewApps.current(mapOf("t" to 100, "w" to 94, "old" to 93, "future" to 101), 100).keys)
+  }
+
   @Test fun nightWindow() {
     fun at(h: Int, m: Int = 0) = LocalDateTime.of(2027, 3, 5, h, m)
     val n = NightLook(true, 21 * 60, 6 * 60)

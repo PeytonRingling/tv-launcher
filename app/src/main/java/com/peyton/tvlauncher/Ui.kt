@@ -347,7 +347,7 @@ fun AppTile(
   moving: Boolean = false, onFocused: () -> Unit = {}, onClick: () -> Unit, onLong: () -> Unit,
   onMove: (Int) -> Unit = {}, onMoveDone: () -> Unit = {}, forceFocus: Boolean = false, canFocus: Boolean = true,
   /** When true (e.g. while the drawer snapshot slides) focus visuals jump instead of animating, keeping the snapshot valid. */
-  snapFocus: () -> Boolean = { false },
+  snapFocus: () -> Boolean = { false }, isNew: Boolean = false,
 ) {
   var focused by remember { mutableStateOf(forceFocus) }
   val f = focused || forceFocus
@@ -386,7 +386,7 @@ fun AppTile(
         .then(moveMod)
         .focusRequester(focusRequester)
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
-        .dpadClick(onClick, onLong, app.label)
+        .dpadClick(onClick, onLong, if (isNew) "${app.label}, new" else app.label)
         .focusProperties { this.canFocus = canFocus }
         .focusable()
         .clip(shape)
@@ -409,6 +409,7 @@ fun AppTile(
         Spacer(Modifier.height(h * 0.06f))
         T(app.label, (h.value * 0.105f).coerceIn(10f, 15f).sp, weight = FontWeight.SemiBold, color = Ink, shadow = TextShadow)
       }
+      if (isNew) T("NEW", 9.5.sp, Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(50)).background(Accent).padding(horizontal = 7.dp, vertical = 2.dp), weight = FontWeight.Bold, color = Color(0xFF0B0D14), spacing = 0.6.sp)
       if (moving) MovingRing(shape)
     }
     Box(Modifier.height(30.dp).fillMaxWidth(), Alignment.BottomCenter) {

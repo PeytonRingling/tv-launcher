@@ -587,10 +587,26 @@ class LauncherState(private val prefs: Prefs) {
   fun noteLaunch(pkg: String) {
     recents = (listOf(pkg) + recents.filter { it != pkg }).take(8)
     launches = Drawer.count(launches, pkg)
+    opened(listOf(pkg))
     prefs.sp.edit().putString("recents", recents.joinToString(",")).putString("launches", Drawer.format(launches)).apply()
     refreshDrawer()
   }
   private var launches = Drawer.parse(prefs.sp.getString("launches", null))
+  /** Installed since the last look and not opened yet, with the day each was found. */
+  private var fresh = NewApps.current(Drawer.parse(prefs.sp.getString("newApps", null)))
+  private fun noteInstalled(list: List<AppEntry>) {
+    val seen = prefs.sp.getStringSet("seenApps", null); val all = list.mapTo(HashSet()) { it.pkg }
+    if (seen != null && seen.containsAll(all)) return
+    // The first look only takes stock. Apps stay in the list when removed, so an update in progress can't make one new again.
+    fresh = NewApps.current(if (seen == null) emptyMap() else fresh + (all - seen).associateWith { NewApps.today() })
+    prefs.sp.edit().putStringSet("seenApps", seen.orEmpty() + all).putString("newApps", Drawer.format(fresh)).apply()
+    refreshDrawer()
+  }
+  /** Opened from here, or elsewhere as far as usage access shows. */
+  fun opened(pkgs: Collection<String>) {
+    if (pkgs.none { it in fresh }) return
+    fresh = fresh - pkgs.toSet(); prefs.sp.edit().putString("newApps", Drawer.format(fresh)).apply(); refreshDrawer()
+  }
 
   // ---- All apps: order and the recent row. Both follow a copy taken while the panel is closed, so tiles never move on screen.
   var drawerByUse by mutableStateOf(prefs.sp.getBoolean("drawerByUse", false)); private set
@@ -598,12 +614,14 @@ class LauncherState(private val prefs: Prefs) {
   fun changeDrawer(byUse: Boolean = drawerByUse, recentRow: Boolean = drawerRecents) { drawerByUse = byUse; drawerRecents = recentRow; prefs.sp.edit().putBoolean("drawerByUse", byUse).putBoolean("drawerRecents", recentRow).apply() }
   private var drawerUse by mutableStateOf(launches)
   private var drawerLast by mutableStateOf(recents)
-  fun refreshDrawer() { if (!allApps) { drawerUse = launches; drawerLast = recents } }
+  /** Tagged NEW in All apps and first in its recent row. */
+  var drawerNew by mutableStateOf(fresh.keys.toSet()); private set
+  fun refreshDrawer() { if (!allApps) { fresh = NewApps.current(fresh); drawerNew = fresh.keys.toSet(); drawerUse = launches; drawerLast = recents } }
   val drawerApps: List<AppEntry> by androidx.compose.runtime.derivedStateOf { if (drawerByUse) visibleApps.sortedByDescending { drawerUse[it.pkg] ?: 0 } else visibleApps }
   /** Empty when there are too few apps for it to save any steps. */
   val drawerRecent: List<AppEntry> by androidx.compose.runtime.derivedStateOf {
     if (!drawerRecents || visibleApps.size <= Drawer.COLUMNS * 2) emptyList()
-    else visibleApps.associateBy { it.pkg }.let { by -> drawerLast.mapNotNull { by[it] }.take(Drawer.COLUMNS) }
+    else visibleApps.associateBy { it.pkg }.let { by -> (drawerNew.reversed() + drawerLast).distinct().mapNotNull { by[it] }.take(Drawer.COLUMNS) }
   }
 
   /** Upcoming events; null = no calendar link. */
@@ -629,6 +647,7 @@ class LauncherState(private val prefs: Prefs) {
   fun updateApps(list: List<AppEntry>) {
     if (appsLoaded && list == apps) return   // unchanged (memoized entries): nothing to recompose
     apps = list; appsLoaded = true; dockSnapshot = emptyList()
+    if (list.isNotEmpty()) noteInstalled(list)
     if (!prefs.seeded && list.isNotEmpty()) {
       val installed = list.map { it.pkg }.toSet()
       var seed = Apps.SEED.filter { it in installed }
@@ -755,6 +774,15 @@ object MyPhotos {
     if (th !== bmp) th.recycle()
   }
   fun resetCount() { synchronized(slots) { slots.set(-1) } }
+
+  /** Deletes what an upload left behind when the launcher was closed mid-write. Anything younger may still be in use. */
+  fun clean(ctx: Context, now: Long = System.currentTimeMillis()) {
+    fun sweep(d: java.io.File, ours: (String) -> Boolean) = d.listFiles { f -> ours(f.name) && now - f.lastModified() > 60 * 60_000L }.orEmpty().count { it.delete() }
+    val part = { n: String -> n.startsWith(".") && n.endsWith(".part") }
+    if (sweep(dir(ctx), part) > 0) resetCount()
+    sweep(thumbs(ctx), part)
+    sweep(ctx.cacheDir) { it.endsWith(".bin") && (it.startsWith("upload") || it.startsWith("restore")) }
+  }
 
   internal fun decodeScaled(f: java.io.File, longEdge: Int): Bitmap? {
     if (Build.VERSION.SDK_INT >= 28) try {

@@ -2,6 +2,14 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.7 (build 34)
+
+- **New apps stand out**: an app you just installed comes first in All apps, tagged NEW, until you open it or a week has passed. **Settings → Home screen → Recent row in All apps** turns the row off; the tag stays.
+- **What's new** now lists changing the ambient photo with Left and Right, which arrived in 5.6.
+- The last photo of a batch sent from your phone always shows up in My photos.
+- Files left behind by an interrupted photo upload are cleaned up.
+- The daily update check keeps working after the TV's clock was wrong.
+
 ## 5.6 (build 33)
 
 - **Fixed a crash on the ambient screen and screensaver**: a group photo with faces across most of the picture could close the launcher. This bug was in 4.7 too.

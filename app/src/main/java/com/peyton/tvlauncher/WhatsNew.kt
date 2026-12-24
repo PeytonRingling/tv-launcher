@@ -17,6 +17,8 @@ data class News(val build: Long, val title: String, val text: String, val tab: S
   companion object {
     /** Newest first. Only what someone would go and use; the README has the full history. */
     val all = listOf(
+      News(34, "New apps stand out", "An app you just installed comes first in All apps, tagged NEW, until you open it.", SettingsTab.HOME, "Recent row in All apps"),
+      News(33, "Change the ambient photo", "Left and Right move between photos on the ambient screen.", SettingsTab.AMBIENT, "Start ambient now"),
       News(28, "Privacy", "See everything the launcher contacts and turn any of it off.", SettingsTab.SYSTEM, "Privacy"),
       News(27, "Calendar card", "Your next events on Home, from a private calendar link.", SettingsTab.HOME, "Calendar"),
       News(27, "Recent apps in All apps", "A row of recent apps on top. You can also sort by most used.", SettingsTab.HOME, "Recent row in All apps"),
