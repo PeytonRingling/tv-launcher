@@ -1,45 +1,41 @@
-name: Build verified TV APK
+name: Publish verified TV Launcher 4.6.3
 on:
   workflow_dispatch:
-
 permissions:
-  contents: read
-
+  actions: read
+  contents: write
 jobs:
-  signed:
-    if: github.ref == 'refs/heads/main' && github.repository == 'PeytonRingling/tv-launcher'
+  publish:
+    if: github.ref == 'refs/heads/claude/quirky-wozniak-kn510f' && github.repository == 'PeytonRingling/tv-launcher'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install Android build tools
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"'
-      - name: Build and check package, version, certificate and public contents
+      - name: Verify the signed build from main and publish v4.6.3
         env:
-          TVL_KEYSTORE_B64: ${{ secrets.TVL_KEYSTORE_B64 }}
-          TVL_STORE_PASSWORD: ${{ secrets.TVL_STORE_PASSWORD }}
-          TVL_KEY_ALIAS: ${{ secrets.TVL_KEY_ALIAS }}
-          TVL_KEY_PASSWORD: ${{ secrets.TVL_KEY_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: PeytonRingling/tv-launcher
+          RUN: '51478837337'
+          SHA: 90971347936f26b361982d4b6423a76bb755b0b7
+          APK: tv-launcher-v4.6.3-vc21.apk
+          CERT: 65f0d4cb5041d1d60f2fbbb44d0bc73174de9ea1668be0038129630a6a4d113f
         run: |
           set -euo pipefail
-          : "${TVL_KEYSTORE_B64:?Missing TVL_KEYSTORE_B64}"
-          umask 077
-          export TVL_STORE_FILE="$RUNNER_TEMP/launcher.keystore"
-          trap 'rm -f "$TVL_STORE_FILE"' EXIT
-          printf %s "$TVL_KEYSTORE_B64" | base64 --decode > "$TVL_STORE_FILE"
-          unset TVL_KEYSTORE_B64
-          test -s "$TVL_STORE_FILE"
-          tools/release.sh 21 4.6.3
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verified-tv-launcher
-          path: release/tv-launcher-v4.6.3-vc21.apk
-          if-no-files-found: error
-          retention-days: 7
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "v4.6.2"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '[.head_sha,.conclusion,.path]|join(" ")')" = "$SHA success .github/workflows/signed-build.yml"
+          gh run download "$RUN" -n verified-tv-launcher
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump badging "$APK" > badging.txt
+          grep -q "^package: name='com.peyton.tvlauncher' versionCode='21' versionName='4.6.3'" badging.txt
+          test "$("$BT/apksigner" verify --print-certs "$APK" | grep -o 'certificate SHA-256 digest: [0-9a-f]*' | awk '{print $NF}' | sort -u)" = "$CERT"
+          SUM=$(sha256sum "$APK" | cut -d' ' -f1)
+          cat > notes.md <<EOF
+          Install on your TV from **Settings → System → Update launcher → Check GitHub for updates**. Choose **Install 4.6.3 from GitHub** and confirm on the TV.
+
+          - Weather refreshes right after a restart, retries failed fetches sooner and stays current in the screensaver.
+          - Moving dock apps skips hidden or uninstalled favorites, and apps stay in place while they update.
+          - Phone uploads and the API.Bible key screen are more reliable. The launcher only opens the system's own install prompt.
+          - The ambient slideshow, animated home styles and Recent apps do less work.
+
+          Build 21 · APK SHA-256 \`$SUM\`
+          EOF
+          gh release create v4.6.3 "$APK" --target "$SHA" --title "TV Launcher 4.6.3" --latest --notes-file notes.md
