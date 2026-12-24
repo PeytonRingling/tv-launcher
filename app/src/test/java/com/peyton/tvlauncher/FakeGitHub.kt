@@ -8,6 +8,8 @@ import kotlin.concurrent.thread
 class FakeGitHub : AutoCloseable {
   @Volatile var json = "{}"
   @Volatile var status = 200
+  /** Holds replies back until it is released. */
+  @Volatile var hold: java.util.concurrent.CountDownLatch? = null
   @Volatile var headers: Map<String, String> = emptyMap()
   @Volatile var apk = ByteArray(0)
   @Volatile var apkStatus = 200
@@ -24,6 +26,7 @@ class FakeGitHub : AutoCloseable {
           val path = (inp.readLine() ?: return@use).split(" ").getOrElse(1) { "/" }
           while (true) { val l = inp.readLine() ?: break; if (l.isEmpty()) break }
           paths += path
+        hold?.await(20, java.util.concurrent.TimeUnit.SECONDS)
           val isApk = path.startsWith("/dl/")
           val code = if (isApk) apkStatus else status
           val body = if (code != 200 && isApk) ByteArray(0) else if (isApk) apk else json.toByteArray()
