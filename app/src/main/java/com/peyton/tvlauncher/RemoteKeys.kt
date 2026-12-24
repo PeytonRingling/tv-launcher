@@ -60,6 +60,31 @@ object RemoteKeys {
     ButtonId("k${NKey.KEYCODE_ALL_APPS}") to listOf(ALL_APPS),          // Hisense "Apps" button
   )
 
+  /** The streaming apps behind [DEFAULTS], for the remote checklist and "isn't installed" hints. */
+  val BRANDS: List<Pair<String, String>> = listOf(
+    "Netflix" to "com.netflix.ninja", "YouTube" to "com.google.android.youtube.tv",
+    "Prime Video" to "com.amazon.amazonvideo.livingroom", "Disney+" to "com.disney.disneyplus",
+  )
+  /** The streaming app printed on this button, if it's a known one. */
+  fun brand(code: Int): Pair<String, String>? = DEFAULTS[ButtonId("k$code")]?.let { apps -> BRANDS.firstOrNull { it.second in apps } }
+
+  /** Android's keycodes for programmable app buttons: STEM_PRIMARY..3, BUTTON_1..16, VIDEO/FEATURED/DEMO_APP. */
+  private fun isAppCode(code: Int) = code in NKey.KEYCODE_STEM_PRIMARY..NKey.KEYCODE_STEM_3 ||
+    code in NKey.KEYCODE_BUTTON_1..NKey.KEYCODE_BUTTON_16 || code in 289..304
+  /** Worth a "no app yet" hint. Maker-only codes stay silent: they can also be source or picture buttons. */
+  fun isStreamingButton(code: Int): Boolean = isAppCode(code) || brand(code) != null
+
+  /**
+   * May the optional service open this button's app while another app is in front? Known streaming buttons, plus buttons
+   * the user set up when nothing else uses them. Media, channel, number and color keys always stay with the app.
+   */
+  fun worksOutsideHome(code: Int, scan: Int, user: Map<ButtonId, String>): Boolean = when {
+    isReserved(code) || code == NKey.KEYCODE_ALL_APPS -> false
+    ButtonId("k$code") in DEFAULTS -> true
+    code != NKey.KEYCODE_UNKNOWN && code in names && !isAppCode(code) -> false
+    else -> ButtonId.of(code, 0)?.let { it in user } == true || (scan > 0 && ButtonId("s$scan") in user)
+  }
+
   /** Persisted user bindings: "k265=com.netflix.ninja,s470=..." (keys are [ButtonId]s, values package names). */
   fun parse(s: String?): Map<ButtonId, String> = s.orEmpty().split(',').mapNotNull { e ->
     val i = e.indexOf('='); if (i <= 1) return@mapNotNull null

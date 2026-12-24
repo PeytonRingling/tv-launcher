@@ -22,7 +22,7 @@ android {
   namespace = "com.peyton.tvlauncher"
   compileSdk = 34
   defaultConfig {
-    applicationId = "com.peyton.tvlauncher"; minSdk = 26; targetSdk = 34; versionCode = (findProperty("vc") as String?)?.toInt() ?: 21; versionName = (findProperty("vn") as String?) ?: "4.6.3"
+    applicationId = "com.peyton.tvlauncher"; minSdk = 26; targetSdk = 34; versionCode = (findProperty("vc") as String?)?.toInt() ?: 22; versionName = (findProperty("vn") as String?) ?: "4.7"
     // Private build only: start with "Show copyright on card" off (Peyton's personal choice; public builds stay compliant by default).
     buildConfigField("boolean", "VERSE_NOTICE_OFF_BY_DEFAULT", privateBuild.toString())
     buildConfigField("String", "API_BIBLE_SEED", "\"${if (privateBuild) apiBibleSeed else ""}\"")
@@ -41,7 +41,10 @@ android {
     }
   }
   buildTypes {
-    getByName("release") { isMinifyEnabled = false; isDebuggable = false; signingConfig = signingConfigs.getByName("same") }
+    getByName("release") {
+      isMinifyEnabled = true; isDebuggable = false; signingConfig = signingConfigs.getByName("same")
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
   }
   buildFeatures { compose = true; buildConfig = true }
   composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }

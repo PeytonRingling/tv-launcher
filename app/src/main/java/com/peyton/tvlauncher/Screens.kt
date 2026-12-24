@@ -190,8 +190,8 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         val flipKeys = { st.changeAppKeysOn(!st.appKeysOn) }
         SettingRow("Built-in app buttons", if (st.appKeysOn) "On" else "Off", flipKeys, flipKeys, flipKeys)
         SettingRow("Remote key test", if (st.appKeys.isEmpty()) "Set up buttons" else "${st.appKeys.size} set up", { st.screen = Screen.REMOTE_KEYS })
-        SettingRow("Streaming buttons in other apps", "Accessibility settings", { actions.remoteSettings() })
-        T("Optional • Enable TV Launcher streaming buttons to filter branded keys. Turn off if volume or navigation repeats change.", 13.sp, maxLines = 3)
+        SettingRow("Streaming buttons in other apps", if (st.streamService) "On" else "Off", { actions.remoteSettings() })
+        T("Optional • Opens Accessibility settings. TV Launcher streaming buttons opens your apps from inside other apps. Turn off if volume or navigation repeats change.", 13.sp, maxLines = 3)
         Section("System")
         SettingRow("Diagnostics", "Performance & storage", { st.screen = Screen.HEALTH })
         val ghNew = st.gh.release?.takeIf { st.gh.phase == GhPhase.AVAILABLE }

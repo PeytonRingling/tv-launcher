@@ -120,4 +120,20 @@ class RemoteKeysTest {
     val p = KeyPolicy(); val m = mapOf(NKey.KEYCODE_STEM_1 to NETFLIX)
     assertEquals(KeyRoute.Pass, p.down(NKey.KEYCODE_STEM_1, test = true, map = m))
   }
+
+  @Test fun outsideHomeOnlyStreamingAndUserSetButtons() {
+    val user = mapOf(id("k9001") to YOUTUBE, id("s470") to YOUTUBE, id("k${NKey.KEYCODE_BUTTON_7}") to YOUTUBE,
+      id("k${NKey.KEYCODE_PROG_RED}") to YOUTUBE, id("k${NKey.KEYCODE_MEDIA_PLAY_PAUSE}") to YOUTUBE)
+    fun works(code: Int, scan: Int = 0) = RemoteKeys.worksOutsideHome(code, scan, user)
+    listOf(265, 190, 295, 607, 9001, NKey.KEYCODE_BUTTON_7).forEach { assertTrue("$it", works(it)) }
+    assertTrue(works(0, 470)); assertFalse(works(0, 471)); assertFalse(works(9002))
+    listOf(NKey.KEYCODE_PROG_RED, NKey.KEYCODE_MEDIA_PLAY_PAUSE, NKey.KEYCODE_DPAD_CENTER, NKey.KEYCODE_VOLUME_UP, NKey.KEYCODE_ALL_APPS)
+      .forEach { assertFalse("$it stays with the app in front", works(it)) }
+  }
+
+  @Test fun setupHintsOnlyForStreamingButtons() {
+    listOf(265, 190, 295, 607, 4099, NKey.KEYCODE_BUTTON_5, 289).forEach { assertTrue("$it", RemoteKeys.isStreamingButton(it)) }
+    listOf(NKey.KEYCODE_BUTTON_A, NKey.KEYCODE_TV_INPUT, NKey.KEYCODE_1, NKey.KEYCODE_MEDIA_PLAY, 9001, 0).forEach { assertFalse("$it", RemoteKeys.isStreamingButton(it)) }
+    RemoteKeys.BRANDS.forEach { b -> assertTrue(b.first, RemoteKeys.DEFAULTS.values.any { b.second in it }) }
+  }
 }
