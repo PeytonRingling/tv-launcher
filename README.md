@@ -2,6 +2,11 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.1 (build 28)
+
+- **Settings → System → Privacy** lists every service the launcher contacts, what each one gets and when it was last used. Turn off one service, or all internet use at once. The switches stop the requests themselves, and restoring a backup never turns them back on.
+- Every request now goes through one check that allows only HTTPS and the servers listed for that service. Your API.Bible key is never sent on if API.Bible redirects a request.
+
 ## 5.0 (build 27)
 
 - **Calendar card**: your next events on Home, today first. Paste a private calendar link in **Settings → System → Back up, restore & edit from phone → Calendar**. Google calls it the secret address in iCal format; iCloud and Outlook give you one when you publish a calendar. The TV holds up to four, reads them every 30 minutes and keeps two weeks of events. The links stay on the TV: they aren't in backups or Diagnostics. Remove them in **Settings → Home screen → Calendar**.
@@ -81,9 +86,9 @@ A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Pla
 
 ## What leaves the TV
 
-There is no account, analytics, ads or crash reporting. The launcher only contacts these services, always over HTTPS. Each one also sees your internet address, as with any request.
+There is no account, analytics, ads or crash reporting. The launcher only contacts these services, always over HTTPS. **Settings → System → Privacy** shows them on the TV and can turn off any of them, or all internet use. Each one also sees your internet address, as with any request.
 
-| Feature | Service | What it gets | To stop it |
+| Feature | Service | What it gets | To delete what it uses, or stop it |
 |---|---|---|---|
 | ZIP lookup | api.zippopotam.us | Your ZIP code, once when you enter it | Settings → Display → Weather location |
 | Weather | api.open-meteo.com | Location rounded to about 1 km | Settings → Display → Weather location → Remove |

@@ -16,12 +16,12 @@ internal class WeatherController(private val activity: MainActivity, private val
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         // Restarts immediately when the ZIP changes; nothing to fetch until one is set.
-        androidx.compose.runtime.snapshotFlow { st.place }.collectLatest { p ->
+        androidx.compose.runtime.snapshotFlow { st.place.takeIf { st.online(Net.Service.WEATHER) } }.collectLatest { p ->
           var retry = RETRY_MS
           while (p != null) {
             var wait = WeatherApi.freshFor(st.weather?.fetchedAt)
             if (wait == 0L) {
-              withContext(Dispatchers.IO) { WeatherApi.fetchJson(p) }?.let { if (st.place == p) st.setWeatherJson(it) }
+              withContext(Dispatchers.IO) { WeatherApi.fetchJson(p) }?.let { if (st.place == p && st.online(Net.Service.WEATHER)) st.setWeatherJson(it) }
               wait = WeatherApi.freshFor(st.weather?.fetchedAt)
               // Offline (typical right after the TV wakes up, before Wi-Fi is back): try again soon, then back off.
               if (wait == 0L) { wait = retry; retry = (retry * 2).coerceAtMost(15 * 60_000L) } else retry = RETRY_MS
@@ -37,7 +37,7 @@ internal class WeatherController(private val activity: MainActivity, private val
   fun startAlerts() = with(activity) {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        androidx.compose.runtime.snapshotFlow { st.place.takeIf { st.alertsOn } to st.alertsAsk }.collectLatest { (p, _) ->
+        androidx.compose.runtime.snapshotFlow { st.place.takeIf { st.online(Net.Service.ALERTS) } to st.alertsAsk }.collectLatest { (p, _) ->
           while (p != null) {
             // Coming back to Home doesn't ask again before the last answer is due.
             val now = android.os.SystemClock.elapsedRealtime()

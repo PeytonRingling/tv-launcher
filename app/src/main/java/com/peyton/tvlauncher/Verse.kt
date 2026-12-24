@@ -3,8 +3,6 @@ package com.peyton.tvlauncher
 import android.content.Context
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 
@@ -33,6 +31,7 @@ enum class VerseStatus(val message: String) {
   RATE_LIMITED("API.Bible's monthly limit for this key was reached. The verse will come back when it resets."),
   OFFLINE("Couldn't reach API.Bible. Retrying when the TV is back online."),
   SERVER("API.Bible had a problem. Retrying later."),
+  OFF("Turned off in Settings › Privacy."),
 }
 
 object VerseText {
@@ -108,7 +107,7 @@ object VerseApi {
 
   /** GET with the key header. Never logs; the key goes only to [apiBase]. code -1 = network error. */
   private fun get(url: String, key: String): Resp = try {
-    val c = URL(url).openConnection() as HttpURLConnection
+    val c = Net.open(Net.Service.VERSE, url).apply { instanceFollowRedirects = false }   // a redirect would take the key along
     c.connectTimeout = 10_000; c.readTimeout = 15_000
     c.setRequestProperty("api-key", key); c.setRequestProperty("Accept", "application/json"); c.setRequestProperty("User-Agent", "TvLauncher/1.0")
     try {
@@ -176,7 +175,7 @@ object VerseApi {
 
   /** Manual FUMS report (anonymous random device/session ids). Blocking, best effort. */
   fun reportFums(token: String, deviceId: String, sessionId: String): Boolean = try {
-    val c = URL(fumsUrl(token, deviceId, sessionId)).openConnection() as HttpURLConnection
+    val c = Net.open(Net.Service.VERSE, fumsUrl(token, deviceId, sessionId))
     c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "TvLauncher/1.0")
     try { c.responseCode in 200..299 } finally { c.disconnect() }
   } catch (_: IOException) { false }

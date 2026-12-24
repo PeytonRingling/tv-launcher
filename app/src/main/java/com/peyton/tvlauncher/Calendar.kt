@@ -14,8 +14,6 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -246,7 +244,7 @@ object CalendarFeed {
   class Bad(message: String) : IOException(message)
   /** Blocking. [Bad] messages are safe to show; nothing here ever contains the link. */
   fun fetch(link: String, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<CalEvent> {
-    val c = try { URL(link).openConnection() as HttpURLConnection } catch (_: Exception) { throw Bad("That calendar link isn't valid.") }
+    val c = try { Net.open(Net.Service.CALENDAR, link) } catch (e: Net.Off) { throw Bad(e.message!!) } catch (_: Exception) { throw Bad("That calendar link isn't valid.") }
     c.connectTimeout = 8000; c.readTimeout = 15_000; c.setRequestProperty("User-Agent", "TvLauncher/1.0"); c.setRequestProperty("Accept", "text/calendar, */*")
     try {
       val code = try { c.responseCode } catch (_: Exception) { throw Bad("The TV couldn't reach that calendar. Check the link and the TV's internet.") }
@@ -290,7 +288,7 @@ internal class CalendarController(private val activity: MainActivity, private va
   fun start() = with(activity) {
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
-        androidx.compose.runtime.snapshotFlow { st.calendar != null }.collectLatest { on ->
+        androidx.compose.runtime.snapshotFlow { st.calendar != null && st.online(Net.Service.CALENDAR) }.collectLatest { on ->
           while (on) {
             val wait = store.at + CalendarFeed.EVERY_MS - System.currentTimeMillis()
             if (wait in 1..CalendarFeed.EVERY_MS) { delay(wait); continue }

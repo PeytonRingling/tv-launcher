@@ -305,6 +305,9 @@ class ScreensTest {
     assertNull(st.place); assertTrue(row(), row().startsWith("Weather location") && "Set ZIP code" in row())
     tap(23); assertEquals(Screen.WEATHER_ZIP, st.screen)
   }
+  @Test fun privacyScreen() = shot41("P1_privacy", state()) { Net.forget(); it.toggleService(Net.Service.CALENDAR); it.screen = Screen.PRIVACY }
+  @Test fun privacyOffline() = shot41("P2_privacy_off", state().apply { changeNet(false) }) { it.screen = Screen.PRIVACY }
+  @Test fun privacyOfflineHome() = shot41("P3_home_offline", state().apply { changeNet(false) })
   @Test fun kidsNewPin() = shot41("K2_kids_new_pin", kids()) { it.screen = Screen.KIDS; it.kidsNewPin = true }
   @Test fun kidsHome() = shot41("K3_kids_home", kids().apply { startKids() })
   @Test fun kidsHomeStyled() = shot41("K5_kids_home_styled", kids().apply { changeLayout(HomeLayout.CONSOLE); startKids() })

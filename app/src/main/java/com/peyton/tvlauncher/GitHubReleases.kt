@@ -4,7 +4,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Self-update from public GitHub Releases (no token).
@@ -75,7 +74,7 @@ object GitHubReleases {
     }
   }
 
-  private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+  private fun open(url: String): HttpURLConnection = Net.open(Net.Service.UPDATES, url).apply {
     connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
     setRequestProperty("User-Agent", "PeytonRingling-app-updater")
     setRequestProperty("Accept", "application/vnd.github+json")
@@ -90,6 +89,8 @@ object GitHubReleases {
       val headers = c.headerFields.filterKeys { it != null }.mapValues { it.value.firstOrNull() ?: "" }
       interpret(HttpReply(code, body, headers), prefix, installedVc)
     } finally { c.disconnect() }
+  } catch (e: Net.Off) {
+    GhCheck.Failed(e.message!!)
   } catch (_: IOException) {
     GhCheck.Failed("No internet connection. Check the network and try again.")
   } catch (e: Exception) {

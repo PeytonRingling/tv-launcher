@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity(), Actions {
           st.allApps -> st.allApps = false
           st.moving != null -> st.moving = null
           st.remotePick -> st.remotePick = false
-          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS, Screen.KIDS) -> st.screen = Screen.SETTINGS
+          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS, Screen.KIDS, Screen.PRIVACY) -> st.screen = Screen.SETTINGS
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
         }
@@ -728,13 +728,16 @@ class MainActivity : ComponentActivity(), Actions {
   private val fumsSent = java.util.Collections.synchronizedSet(HashSet<String>())
 
   /** One sync pass (purge + fetch what's missing). Errors keep whatever is cached and show on the card only if today is missing. */
+  override fun netChanged() { syncVerse() }
   internal fun syncVerse(): Job? {
+    if (!st.online(Net.Service.VERSE)) return null
     if (verseJob?.isActive == true) return verseJob
     val store = Prefs(this).verse
     val cred = store.cred ?: return null
     if (st.verse == null) st.verseStatus = null   // "Getting today's verse…" while the first pass runs
     verseJob = lifecycleScope.launch {
-      val err = withContext(Dispatchers.IO) { VerseSync.run(store, cred, java.time.LocalDate.now()) { isActive && store.cred == cred } }
+      val err = withContext(Dispatchers.IO) { VerseSync.run(store, cred, java.time.LocalDate.now()) { isActive && store.cred == cred && st.online(Net.Service.VERSE) } }
+      if (!st.online(Net.Service.VERSE)) return@launch
       st.verseStatus = err
       st.verse = withContext(Dispatchers.IO) { store.get(java.time.LocalDate.now()) }
     }
@@ -907,7 +910,7 @@ class MainActivity : ComponentActivity(), Actions {
 
   /** Background check (see onCreate): quiet, at most once a day; only ever shows the "update available" badge. */
   private suspend fun quietGitHubCheck() {
-    if (!st.autoCheck) return
+    if (!st.online(Net.Service.UPDATES)) return
     val prefs = Prefs(this)
     if (st.gh.phase in setOf(GhPhase.AVAILABLE, GhPhase.CHECKING, GhPhase.DOWNLOADING)) return
     if (System.currentTimeMillis() - prefs.ghLastCheck < 24 * 60 * 60_000L) return
