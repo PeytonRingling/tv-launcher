@@ -110,7 +110,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime
       AmbientScreen(remember(st.ambientSource, st.myPhotos, st.wallpapers) { Photos.forAmbient(st.ambientSource, st.myPhotos, st.wallpapers) }, actions,
         if (st.showWeather) st.weather else null, st.use24h, st.celsius, st.clock.takeIf { it.inAmbient }, st.autoEnhance, st.place?.label ?: "")
     }
-    if (st.alerts.isNotEmpty()) AlertBanner(st.alerts, st.use24h, st.ambient || (st.screen == Screen.HOME && !st.allApps && st.dockEdit == null), Modifier.align(Alignment.TopCenter))
+    AlertBanner(st.alerts, st.use24h, st.ambient || (st.screen == Screen.HOME && !st.allApps && st.dockEdit == null && st.upload?.background != true), Modifier.align(Alignment.TopCenter))
     // Codes have to stay bright enough to scan.
     if (st.ambient || st.screen !in QR_SCREENS) NightDim(st.night)
   }

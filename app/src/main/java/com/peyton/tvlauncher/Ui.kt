@@ -483,8 +483,8 @@ fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit, focusRequ
 data class MenuItem(val label: String, val icon: ImageVector? = null, val sub: String? = null, val action: () -> Unit)
 
 @Composable
-fun OverlayMenu(title: String, subtitle: String?, header: (@Composable () -> Unit)?, items: List<MenuItem>, onDismiss: () -> Unit) {
-  var sel by remember { mutableIntStateOf(0) }
+fun OverlayMenu(title: String, subtitle: String?, header: (@Composable () -> Unit)?, items: List<MenuItem>, start: Int = 0, onDismiss: () -> Unit) {
+  var sel by remember { mutableIntStateOf(start) }
   var sawDown by remember { mutableStateOf(false) }
   val fr = remember { FocusRequester() }
   LaunchedEffect(Unit) { tryFocus(fr) }

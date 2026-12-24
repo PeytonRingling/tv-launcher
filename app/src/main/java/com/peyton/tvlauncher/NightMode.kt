@@ -48,6 +48,7 @@ fun NightDim(look: NightLook) {
 @Composable
 fun SleepOffer(st: LauncherState, actions: Actions) {
   val close = { st.sleepOffer = false }
+  // It opens by itself, so "Not tonight" is selected: an OK meant for Home must not set a timer.
   OverlayMenu("Set a sleep timer?", "Turns the TV off tonight", null, SleepTimer.STEPS.map { m ->
-    MenuItem("$m minutes", Icons.Filled.PlayArrow) { close(); actions.startSleep(m) } } + MenuItem("Not tonight", Icons.Filled.ArrowBack) { close() }) { close() }
+    MenuItem("$m minutes", Icons.Filled.PlayArrow) { close(); actions.startSleep(m) } } + MenuItem("Not tonight", Icons.Filled.ArrowBack) { close() }, start = SleepTimer.STEPS.size) { close() }
 }

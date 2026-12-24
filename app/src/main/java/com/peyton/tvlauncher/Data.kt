@@ -480,9 +480,13 @@ class LauncherState(private val prefs: Prefs) {
   /** Night mode's "Set a sleep timer?" menu is open. */
   var sleepOffer by mutableStateOf(false)
   var alertsOn by mutableStateOf(prefs.sp.getBoolean("wxAlerts", true))
-  fun changeAlertsOn(v: Boolean) { alertsOn = v; if (!v) alerts = emptyList(); prefs.sp.edit().putBoolean("wxAlerts", v).apply() }
+  fun changeAlertsOn(v: Boolean) { alertsOn = v; clearAlerts(); prefs.sp.edit().putBoolean("wxAlerts", v).apply() }
   /** Severe weather alerts for [place]; may include ended ones, see [WxAlerts.current]. */
   var alerts by mutableStateOf(emptyList<WxAlert>())
+  /** When [alerts] were last checked (elapsedRealtime), 0 = check now. [alertsAsk] changes whenever that is due. */
+  var alertsAt = 0L
+  var alertsAsk by mutableIntStateOf(0); private set
+  private fun clearAlerts() { alerts = emptyList(); alertsAt = 0; alertsAsk++ }
   var screenReader by mutableStateOf(false)
   /** Bumped when the background photo worker finishes a photo (meta/thumb ready). */
   var photoMetaTick by mutableIntStateOf(0)
@@ -602,12 +606,12 @@ class LauncherState(private val prefs: Prefs) {
     ambientSource = n.ambientSource; wallpaperChoice = n.wallpaperChoice; idleMinutes = n.idleMinutes
     use24h = n.use24h; celsius = n.celsius; showWeather = n.showWeather
     layout = n.layout; cards = n.cards; clock = n.clock; countdown = n.countdown; note = n.note; autoEnhance = n.autoEnhance
-    kidsApps = n.kidsApps; night = n.night; alertsOn = n.alertsOn; if (!alertsOn) alerts = emptyList()
+    kidsApps = n.kidsApps; night = n.night; alertsOn = n.alertsOn; clearAlerts()
     appKeysOn = n.appKeysOn; appKeys = n.appKeys; doubleKeys = n.doubleKeys; holdKeys = n.holdKeys
   }
 
   /** New location: persist it and drop the old forecast so the cards never show one place's weather under another's name. */
-  fun changePlace(p: WeatherPlace) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null; alerts = emptyList() }
+  fun changePlace(p: WeatherPlace) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null; clearAlerts() }
 }
 
 /** A TV input for the Inputs card. */

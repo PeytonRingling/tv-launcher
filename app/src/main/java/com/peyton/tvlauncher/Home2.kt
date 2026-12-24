@@ -185,7 +185,7 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
         add(MenuItem("App info", Icons.Filled.Info) { close(); actions.appInfo(app) })
         add(MenuItem("Cancel", Icons.Filled.ArrowBack) { close() })
       }
-      OverlayMenu(app.label, if (app.leanback) app.pkg else "${app.pkg} · phone app", { AppThumb(app, 112.dp) }, items, close)
+      OverlayMenu(app.label, if (app.leanback) app.pkg else "${app.pkg} · phone app", { AppThumb(app, 112.dp) }, items, onDismiss = close)
     }
     if (st.inputsOpen) {
       val items = remember { actions.inputs() }
