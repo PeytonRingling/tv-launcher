@@ -24,7 +24,7 @@
     android:icon="@mipmap/ic_launcher"
     android:banner="@drawable/banner"
     android:theme="@style/Theme.Launcher"
-    android:allowBackup="true"
+    android:allowBackup="false"
     android:fullBackupContent="@xml/backup_rules"
     android:dataExtractionRules="@xml/data_extraction_rules"
     tools:targetApi="31">

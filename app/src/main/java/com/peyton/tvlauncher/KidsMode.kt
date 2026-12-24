@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +44,8 @@ object Kids {
   fun apps(sp: SharedPreferences): Set<String> = sp.getStringSet(APPS, emptySet())!!.toSet()
   fun hasPin(sp: SharedPreferences) = sp.contains(PIN)
   /** May this app or launcher menu open right now? All apps only lists the chosen apps; the sleep timer is harmless. */
-  fun allows(sp: SharedPreferences, target: String) = !on(sp) || target == RemoteKeys.ALL_APPS || target == RemoteKeys.SLEEP || target in apps(sp)
+  fun allows(sp: SharedPreferences, target: String) = !on(sp) || target == RemoteKeys.ALL_APPS || target == RemoteKeys.SLEEP || target == RemoteKeys.KIDS ||
+    (target in apps(sp) && KidsTime.stop(sp) == null)
 
   fun setPin(sp: SharedPreferences, pin: String) {
     val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.hex()
@@ -82,6 +87,8 @@ class PinEntry {
   private fun type(d: Int): Boolean { digits[pos] = d; return next() }
   private fun next(): Boolean { if (pos == digits.lastIndex) return true; pos++; return false }
 }
+
+fun minutesLabel(m: Int) = if (m < 60) "$m min" else if (m % 60 == 0) "${m / 60} hour${if (m == 60) "" else "s"}" else "${m / 60} h ${m % 60} min"
 
 /** Full-screen PIN prompt. [masked]: digits already passed show as dots. [onPin] returns the message to show, or null when done. */
 @Composable
@@ -126,8 +133,16 @@ fun PinPad(title: String, sub: String, masked: Boolean, onDismiss: () -> Unit, o
 
 /** Asked whenever something locked is opened. The right PIN ends kids mode. */
 @Composable
-fun KidsPrompt(st: LauncherState) =
-  PinPad("Kids mode is on", "Enter the PIN to turn it off.", masked = true, onDismiss = { st.kidsPrompt = false }) { st.unlockKids(it) }
+fun KidsPrompt(st: LauncherState) {
+  val stop = remember { st.kidsStop() }
+  PinPad(stop?.title ?: "Kids mode is on", if (stop != null) "A parent can enter the PIN for more time." else "Enter the PIN to turn it off.", masked = true, onDismiss = { st.kidsPrompt = false }) { st.unlockKids(it) }
+}
+
+/** After the PIN, when time is up. */
+@Composable
+fun KidsMore(st: LauncherState) =
+  OverlayMenu("More time?", "Apps close again when it's over", null, listOf(15, 30, 60).map { m -> MenuItem("$m more minutes", Icons.Filled.PlayArrow) { st.giveKids(m) } } +
+    MenuItem("Turn off kids mode", Icons.Filled.Clear) { st.stopKids() } + MenuItem("Cancel", Icons.Filled.ArrowBack) { st.kidsMore = false }) { st.kidsMore = false }
 
 @Composable
 fun KidsScreen(st: LauncherState) {
@@ -142,6 +157,7 @@ fun KidsScreen(st: LauncherState) {
         T("Kids mode", 42.sp, weight = FontWeight.ExtraLight)
         T("Home shows only the apps you choose. Settings, inputs and app menus ask for your PIN.", 14.sp, Modifier.padding(top = 12.dp), color = Ink.copy(alpha = 0.75f), maxLines = 5)
         T("To turn it off, open Settings from Home or hold OK on an app, then enter the PIN.", 14.sp, Modifier.padding(top = 12.dp), color = Ink.copy(alpha = 0.75f), maxLines = 5)
+        T("When time is up, the TV goes back to Home and apps ask for the PIN. Assign Kids mode to a remote button in Settings › Remote.", 14.sp, Modifier.padding(top = 12.dp), color = Ink.copy(alpha = 0.75f), maxLines = 6)
         T("It can't block the Google TV system menus, voice search or the TV's own input button.", 13.sp, Modifier.padding(top = 12.dp), color = Ink.copy(alpha = 0.55f), maxLines = 4)
       }
       Spacer(Modifier.width(36.dp))
@@ -149,6 +165,18 @@ fun KidsScreen(st: LauncherState) {
         SettingRow("Turn on kids mode", when { !st.kidsHasPin -> "Set a PIN first"; chosen == 0 -> "Choose apps first"; else -> "$chosen apps" },
           { if (!st.kidsHasPin) st.kidsNewPin = true else if (chosen > 0) st.startKids() }, fr = first)
         SettingRow(if (st.kidsHasPin) "Change PIN" else "Set PIN", if (st.kidsHasPin) "••••" else "4 digits", { st.kidsNewPin = true })
+        val needs = if (st.streamService) "" else " · needs streaming buttons"
+        val bed = st.kidsBed
+        fun limit(d: Int) { val l = KidsTime.LIMITS; st.changeKidsLimit(l[(l.indexOf(st.kidsLimit).coerceAtLeast(0) + d + l.size) % l.size]) }
+        val flipBed = { st.changeKidsBed(bed.copy(on = !bed.on)) }
+        SettingRow("Daily time limit", if (st.kidsLimit == 0) "Off" else minutesLabel(st.kidsLimit) + needs, { limit(1) }, { limit(-1) }, { limit(1) })
+        SettingRow("Bedtime", if (bed.on) "On$needs" else "Off", flipBed, flipBed, flipBed)
+        if (bed.on) {
+          fun start(d: Int) = st.changeKidsBed(bed.copy(start = NightLook.shift(bed.start, d)))
+          fun end(d: Int) = st.changeKidsBed(bed.copy(end = NightLook.shift(bed.end, d)))
+          SettingRow("Bedtime starts", NightLook.label(bed.start, st.use24h), { start(1) }, { start(-1) }, { start(1) })
+          SettingRow("Bedtime ends", NightLook.label(bed.end, st.use24h), { end(1) }, { end(-1) }, { end(1) })
+        }
         T("APPS", 12.sp, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.5f), spacing = 2.sp)
         apps.forEach { a -> key(a.pkg) { SettingRow(a.label, if (a.pkg in st.kidsApps) "✓  Allowed" else "Not allowed", { st.toggleKidsApp(a.pkg) }) } }
         Spacer(Modifier.height(40.dp))

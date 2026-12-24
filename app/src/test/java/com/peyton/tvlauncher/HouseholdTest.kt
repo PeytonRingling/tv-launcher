@@ -48,6 +48,48 @@ class HouseholdTest {
     assertEquals(listOf("p.c", "p.a"), st.favoriteApps.map { it.pkg }); assertEquals(listOf("p.c", "p.a"), st.favorites.toList())
   }
 
+  @Test fun kidsTimeLimitAndBedtime() {
+    fun at(h: Int, m: Int = 0, d: Int = 5) = LocalDateTime.of(2027, 3, d, h, m)
+    val min = 60_000L
+    assertNull(KidsTime.stop(sp, at(12))); sp.edit().putInt(KidsTime.LIMIT, 30).commit()
+    assertFalse("only while kids mode is on", KidsTime.counts(sp)); KidsTime.add(sp, 40 * min, at(12)); assertNull(KidsTime.stop(sp, at(12)))
+    sp.edit().clear().putInt(KidsTime.LIMIT, 30).putBoolean(Kids.ON, true).putStringSet(Kids.APPS, setOf("p.a")).commit()
+    KidsTime.add(sp, 29 * min, at(12)); assertNull(KidsTime.stop(sp, at(12))); assertEquals(1, KidsTime.left(sp, at(12)))
+    KidsTime.add(sp, min, at(12)); assertEquals(KidsTime.Stop.LIMIT, KidsTime.stop(sp, at(12))); assertEquals(0, KidsTime.left(sp, at(12)))
+    KidsTime.extend(sp, 15, at(12)); assertNull(KidsTime.stop(sp, at(12, 14))); assertEquals(1, KidsTime.left(sp, at(12, 14))); assertEquals(KidsTime.Stop.LIMIT, KidsTime.stop(sp, at(12, 15)))
+    assertNull("a new day starts over", KidsTime.stop(sp, at(8, d = 6))); assertEquals(30, KidsTime.left(sp, at(8, d = 6)))
+    sp.edit().putBoolean(KidsTime.BED, true).commit()
+    assertEquals(10, KidsTime.left(sp, at(19, 50, 6))); assertEquals(KidsTime.Stop.BEDTIME, KidsTime.stop(sp, at(20, d = 6))); assertEquals(KidsTime.Stop.BEDTIME, KidsTime.stop(sp, at(6, 59, 6))); assertNull(KidsTime.stop(sp, at(7, d = 6)))
+  }
+
+  @Test fun moreKidsTimeNeedsThePin() {
+    val st = LauncherState(Prefs(RuntimeEnvironment.getApplication())); st.toggleKidsApp("p.a"); st.setKidsPin("1234"); st.changeKidsLimit(15); st.startKids()
+    assertTrue(Kids.allows(sp, "p.a")); KidsTime.add(sp, 15 * 60_000L); assertFalse(Kids.allows(sp, "p.a")); assertTrue(Kids.allows(sp, RemoteKeys.KIDS))
+    assertNotNull(st.unlockKids("0000")); assertFalse(st.kidsMore)
+    assertNull(st.unlockKids("1234")); assertTrue(st.kidsMore); assertTrue("still on until a choice is made", st.kidsOn)
+    st.giveKids(15); assertFalse(st.kidsMore); assertTrue(Kids.allows(sp, "p.a"))
+    assertNull(st.unlockKids("1234")); assertFalse(st.kidsOn)
+    st.startKids(); assertNotNull("turning it on again ends the extra time", st.kidsStop()); st.unlockKids("1234"); st.stopKids(); assertFalse(st.kidsOn)
+  }
+
+  @Test fun removingTheLocationDeletesIt() {
+    val st = LauncherState(Prefs(RuntimeEnvironment.getApplication())); st.changePlace(WeatherPlace("10001", "New York City", "NY", 40.7484, -73.9967)); st.setWeatherJson("{}")
+    assertTrue(sp.all.values.any { "10001" in it.toString() })
+    st.changePlace(null); assertNull(st.place); assertNull(st.weather); assertNull(sp.getString("weatherPlace", null)); assertNull(sp.getString("weatherJson", null)); assertNull(LauncherState(Prefs(RuntimeEnvironment.getApplication())).place)
+  }
+
+  @Test fun allAppsOrderFollowsUse() {
+    val st = LauncherState(Prefs(RuntimeEnvironment.getApplication()))
+    st.updateApps(('a'..'l').map { Apps.entry("p.$it", it.uppercase(), null, null, null, false, true) }); fun order() = st.drawerApps.take(3).map { it.pkg }
+    repeat(2) { st.noteLaunch("p.c") }; st.noteLaunch("p.k"); assertEquals(listOf("p.a", "p.b", "p.c"), order())
+    st.changeDrawer(byUse = true); assertEquals(listOf("p.c", "p.k", "p.a"), order()); assertEquals(listOf("p.k", "p.c"), st.drawerRecent.map { it.pkg })
+    st.allApps = true; repeat(3) { st.noteLaunch("p.k") }; assertEquals("nothing moves while it's open", listOf("p.c", "p.k", "p.a"), order())
+    st.allApps = false; st.refreshDrawer(); assertEquals(listOf("p.k", "p.c", "p.a"), order())
+    st.hide("p.k"); assertEquals(listOf("p.c"), st.drawerRecent.map { it.pkg }); st.changeDrawer(recentRow = false); assertTrue(st.drawerRecent.isEmpty())
+    val again = LauncherState(Prefs(RuntimeEnvironment.getApplication())); again.updateApps(st.apps); assertTrue(again.drawerByUse); assertEquals("p.c", again.drawerApps[0].pkg)
+    assertEquals(mapOf("x" to 100, "y" to 5), Drawer.count(mapOf("x" to 199, "y" to 10, "z" to 1), "x"))
+  }
+
   @Test fun nightWindow() {
     fun at(h: Int, m: Int = 0) = LocalDateTime.of(2027, 3, 5, h, m)
     val n = NightLook(true, 21 * 60, 6 * 60)
@@ -72,7 +114,7 @@ class HouseholdTest {
     assertEquals("Flood Watch until Fri 20:00", WxAlerts.label(l.takeLast(1), now - 86_400_000, true, z))
     assertEquals(listOf("Severe Thunderstorm Warning", "Flood Watch"), WxAlerts.current(l, now + 3_600_000).map { it.event })
     assertEquals(emptyList<WxAlert>(), WxAlerts.parse("""{"features":[]}""")); assertNull(WxAlerts.parse("<html>")); assertNull(WxAlerts.parse("""{"status":500}"""))
-    assertEquals("https://api.weather.gov/alerts/active?point=40.7484,-73.9967", WxAlerts.url(WeatherPlace("10001", "New York City", "NY", 40.7484, -73.9967)))
+    assertEquals("https://api.weather.gov/alerts/active?point=40.75,-74", WxAlerts.url(WeatherPlace("10001", "New York City", "NY", 40.7484, -73.9967)))
   }
 
   @Test fun smoothnessCounts() {

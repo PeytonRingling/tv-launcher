@@ -24,7 +24,7 @@ fun RemoteKeysScreen(st: LauncherState) {
   DisposableEffect(Unit) { onDispose { st.remotePick = false; st.lastKey = null; st.testedBrands = emptySet() } }
   val last = st.lastKey; val bind = st.lastBindable
   fun appLabel(t: String) = when (t) {
-    RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"; RemoteKeys.SLEEP -> "Sleep timer"
+    RemoteKeys.INPUTS -> "TV inputs"; RemoteKeys.ALL_APPS -> "All apps"; RemoteKeys.SETTINGS -> "Android TV settings"; RemoteKeys.SLEEP -> "Sleep timer"; RemoteKeys.KIDS -> "Kids mode"
     else -> st.apps.firstOrNull { it.pkg == t }?.label ?: "$t (not installed)"
   }
   Box(Modifier.fillMaxSize()) {
@@ -73,6 +73,7 @@ fun RemoteKeysScreen(st: LauncherState) {
           SettingRow("TV inputs / HDMI", null, { st.bindGesture(id, gesture, RemoteKeys.INPUTS); st.remotePick = false })
           SettingRow("All apps", null, { st.bindGesture(id, gesture, RemoteKeys.ALL_APPS); st.remotePick = false })
           SettingRow("Sleep timer", null, { st.bindGesture(id, gesture, RemoteKeys.SLEEP); st.remotePick = false })
+          SettingRow("Kids mode on / off", null, { st.bindGesture(id, gesture, RemoteKeys.KIDS); st.remotePick = false })
           SettingRow("Android TV settings", null, { st.bindGesture(id, gesture, RemoteKeys.SETTINGS); st.remotePick = false })
           st.visibleApps.sortedBy { it.label.lowercase() }.forEach { a -> SettingRow(a.label, null, { st.bindGesture(id, gesture, a.pkg); st.remotePick = false }) }
         } else {

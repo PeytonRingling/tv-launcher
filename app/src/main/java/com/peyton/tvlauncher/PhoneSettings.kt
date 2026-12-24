@@ -52,6 +52,8 @@ object PhoneOptions {
     add(flag("celsius", "Look", "Temperature", st.celsius, "°C", "°F") { st.changeCelsius(it) })
     HomeCard.values().forEach { c -> add(Option("card.${c.name}", "Home cards", c.title, (st.cards[c] ?: CardSlot.OFF).name, of(CardSlot.values()) { it.title }) {
       st.changeCards(LinkedHashMap(st.cards).apply { put(c, CardSlot.valueOf(it)) }) }) }
+    add(flag("drawerByUse", "All apps", "Order", st.drawerByUse, "Most used first", "By name") { st.changeDrawer(byUse = it) })
+    add(flag("drawerRecents", "All apps", "Recent row", st.drawerRecents) { st.changeDrawer(recentRow = it) })
     add(Option("idle", "Ambient and night", "Ambient screen starts after", "${st.idleMinutes}", (listOf(0, 1, 2, 5, 10, 15, 30, 60) + st.idleMinutes).distinct().sorted().map { "$it" to if (it == 0) "Never" else "$it min" }) { st.setIdle(it.toInt()) })
     add(flag("night", "Ambient and night", "Dim at night", st.night.on) { st.changeNight(st.night.copy(on = it)) })
     fun times(cur: Int) = ((0 until 1440 step NightLook.STEP) + cur).distinct().sorted().map { "$it" to NightLook.label(it, st.use24h) }
@@ -80,7 +82,7 @@ object PhoneEdit {
     return JSONObject().put("note", st.note).put("title", c.title).put("date", date).put("yearly", c.yearly)
       .put("dock", JSONArray(st.favoriteApps.map(::app)))
       .put("apps", JSONArray((if (st.appsLoaded) st.visibleApps else st.favoriteApps).sortedBy { it.label.lowercase() }.map(::app)))
-      .put("options", PhoneOptions.json(st)).put("photos", st.myPhotos.size).put("max", MAX_DOCK)
+      .put("options", PhoneOptions.json(st)).put("photos", st.myPhotos.size).put("calendar", st.calendar != null).put("max", MAX_DOCK)
   }
 
   /** Checks everything before changing anything. Main thread. */
@@ -162,9 +164,11 @@ label.c{display:flex;gap:10px;align-items:center;font-size:16px;margin:2px 0 4px
 <div class=card><h2>Note</h2><input class=t id=note maxlength=140 placeholder="A short message for the home screen">
 <h2>Countdown</h2><input class=t id=title maxlength=40 placeholder="Event"><input class=t id=date type=date><label class=c><input type=checkbox id=yearly> Repeats every year</label></div>
 <div class=card><h2>Dock</h2><div id=dock></div><select id=add></select></div>
+<details class=card><summary>Calendar</summary><p id=cs></p><input class=t id=cal type=url inputmode=url autocomplete=off autocapitalize=off spellcheck=false placeholder="https://…/basic.ics"><label class=c id=cr><input type=checkbox id=cx> Remove the calendars on this TV</label>
+<p>Google: open Calendar on a computer, then Settings, your calendar, Secret address in iCal format. iCloud and Outlook: publish the calendar and copy its link. Anyone with the link can read that calendar, so the TV keeps it private and leaves it out of backups.</p></details>
 <div id=opts></div>
 <div class=card><button class=btn id=save disabled>Save to TV</button><div class=ph id=ph>Loading…</div></div>
-<div class=card><h2>Backup</h2><p>Saves your settings, dock, buttons, ZIP code and uploaded photos to this phone. Your API.Bible key is left out.</p>
+<div class=card><h2>Backup</h2><p>Saves your settings, dock, buttons, ZIP code and uploaded photos to this phone. Your API.Bible key and calendar links are left out.</p>
 <a class=btn id=bk href="/{{PIN}}/backup" download>Download backup</a><label class="btn alt" for=f>Restore a backup</label><input id=f type=file accept=".zip,application/zip">
 <div class=bar><i id=b></i></div><div class=ph id=rs></div></div>
 <details class=card><summary>Diagnostics</summary><p>Speed and storage details from this TV. Nothing is sent anywhere.</p><pre id=diag></pre></details></div>
@@ -182,11 +186,11 @@ function opts(l){const box=el('opts');box.innerHTML='';const g={};l.forEach(o=>{
   const w=document.createElement('label');w.className='op';w.textContent=o.label;const q=document.createElement('select');q.dataset.key=o.key;o.choices.forEach(c=>{const x=document.createElement('option');x.value=c[0];x.textContent=c[1];q.append(x);});q.value=o.value;w.append(q);g[o.group].append(w);});}
 const picked=()=>Object.fromEntries([...document.querySelectorAll('#opts select')].map(q=>[q.dataset.key,q.value]));
 async function load(){try{const s=await(await fetch('/'+PIN+'/state',{cache:'no-store'})).json();dock=s.dock;apps=s.apps;max=s.max;
-  ['note','title','date'].forEach(k=>el(k).value=s[k]);el('yearly').checked=s.yearly;draw();opts(s.options);el('diag').textContent=s.diag||'';el('save').disabled=false;show('ph','');}
+  ['note','title','date'].forEach(k=>el(k).value=s[k]);el('yearly').checked=s.yearly;draw();opts(s.options);el('cal').value='';el('cx').checked=false;el('cr').style.display=s.calendar?'':'none';el('cs').textContent=s.calendar?'A calendar is connected. Paste another link to add it.':'Paste a private calendar link to show your next events on Home.';el('diag').textContent=s.diag||'';el('save').disabled=false;show('ph','');}
   catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}}
 el('save').onclick=async()=>{el('save').disabled=true;show('ph','Saving…');
-  try{const r=await fetch('/'+PIN+'/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:el('note').value,title:el('title').value,date:el('date').value,yearly:el('yearly').checked,dock:dock.map(a=>a.pkg),options:picked()})});
-    const j=await r.json();show('ph',j.message,j.ok?'ok':'err');}catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}
+  try{const r=await fetch('/'+PIN+'/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:el('note').value,title:el('title').value,date:el('date').value,yearly:el('yearly').checked,dock:dock.map(a=>a.pkg),options:picked(),calendar:el('cal').value,calendarClear:el('cx').checked})});
+    const j=await r.json();if(j.ok)await load();show('ph',j.message,j.ok?'ok':'err');}catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}
   el('save').disabled=false;};
 el('f').onchange=()=>{const file=el('f').files[0];el('f').value='';if(!file)return;
   if(!confirm('Replace the settings on this TV with the ones in this backup? Photos already on the TV stay.'))return;

@@ -44,6 +44,7 @@ object RemoteKeys {
   const val INPUTS = "@inputs"
   const val SETTINGS = "@settings"
   const val SLEEP = "@sleep"
+  const val KIDS = "@kids"
 
   /**
    * Built-in map from keycodes published for Hisense, Google, TCL and Sony Google TV remotes. A keycode can list

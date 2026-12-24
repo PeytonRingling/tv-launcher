@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -124,7 +125,7 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
   val pre = prefixOf(layout)
   val firstKey = favs.firstOrNull()?.let { "$pre:${it.pkg}" } ?: "$pre:all"
   val lastMove = remember { LongArray(1) }
-  val overlay = st.kidsPrompt || st.sleepOffer || st.menuFor != null || st.inputsOpen || st.allApps || st.dockEdit != null
+  val overlay = st.kidsPrompt || st.kidsMore || st.sleepOffer || st.menuFor != null || st.inputsOpen || st.allApps || st.dockEdit != null
   val bg = !overlay
 
   // Minimal layout: dock slides in on any key, hides after 6 s without input.
@@ -634,6 +635,22 @@ private fun DockIcon(
   }
 }
 
+/** Order and usage counts for All apps. */
+object Drawer {
+  const val COLUMNS = 5
+  private const val MAX = 200
+  fun parse(s: String?): Map<String, Int> = s.orEmpty().split(',').mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { (k, v) -> v.toIntOrNull()?.let { k to it } } }.toMap()
+  fun format(m: Map<String, Int>) = m.entries.joinToString(",") { "${it.key}=${it.value}" }
+  /** Halved now and then, so an app you stopped using sinks again. */
+  fun count(m: Map<String, Int>, pkg: String): Map<String, Int> {
+    val n = m + (pkg to (m[pkg] ?: 0) + 1)
+    return if (n.getValue(pkg) < MAX) n else n.mapValues { it.value / 2 }.filterValues { it > 0 }
+  }
+}
+
+@Composable
+private fun DrawerHead(text: String) = T(text, 10.5.sp, Modifier.padding(start = 4.dp, bottom = 4.dp), weight = FontWeight.Bold, color = Ink.copy(alpha = 0.6f), spacing = 1.6.sp)
+
 @Composable
 private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (String) -> FocusRequester) {
   val shown = st.allApps
@@ -645,20 +662,21 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
     if (shown) p.animateTo(1f, tween(320, easing = EmphasizedDecel)) else p.animateTo(0f, tween(200, easing = EmphasizedAccel))
   }
   val lastKey = remember { arrayOfNulls<String>(1) }
-  val focusedIndex = remember { IntArray(1) }
-  val apps = st.visibleApps
+  val apps = st.drawerApps; val recent = st.drawerRecent
+  val top = remember { BooleanArray(1) }   // focus is in the first row, where ▲ closes the panel
+  val scope = rememberCoroutineScope()
   val grid = rememberLazyGridState()
   // A cold start or memory trim can leave the grid empty well past the opening animation.
   LaunchedEffect(shown, apps.isNotEmpty()) {
     if (shown) {
       lastKey[0] = null
-      val first = apps.firstOrNull()?.let { req("all:${it.pkg}") } ?: return@LaunchedEffect
+      val first = recent.firstOrNull()?.let { req("rec:${it.pkg}") } ?: apps.firstOrNull()?.let { req("all:${it.pkg}") } ?: return@LaunchedEffect
       grid.scrollToItem(0)
       delay(16); tryFocus(first)                         // next frame: canFocus has been applied
       delay(120); if (lastKey[0] == null) tryFocus(first) // retry once if the dock's focus loss raced us
-    } else { delay(220); grid.scrollToItem(0) }
+    } else { delay(220); st.refreshDrawer(); grid.scrollToItem(0) }
   }
-  LaunchedEffect(st.menuFor, st.kidsPrompt) { if (st.menuFor == null && !st.kidsPrompt && shown) { delay(40); lastKey[0]?.let { tryFocus(req(it)) } } }
+  LaunchedEffect(st.menuFor, st.kidsPrompt, st.kidsMore) { if (st.menuFor == null && !st.kidsPrompt && !st.kidsMore && shown) { delay(40); lastKey[0]?.let { tryFocus(req(it)) } } }
 
   val d = LocalDensity.current
   val corner = with(d) { 32.dp.toPx() }
@@ -691,7 +709,7 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
         }
         .onPreviewKeyEvent { e ->
           val n = e.nativeKeyEvent
-          if (n.keyCode == NKey.KEYCODE_DPAD_UP && focusedIndex[0] < 5 && st.menuFor == null && shown) {
+          if (n.keyCode == NKey.KEYCODE_DPAD_UP && top[0] && st.menuFor == null && shown) {
             if (n.action == NKey.ACTION_DOWN && n.repeatCount == 0) st.allApps = false; true
           } else false
         }
@@ -708,14 +726,24 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
         T(if (st.kidsOn) "↑ or BACK to close" else "Hold OK for options   ·   ↑ or BACK to close", 11.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.72f), spacing = 0.4.sp)
       }
       LazyVerticalGrid(
-        columns = GridCells.Fixed(5), state = grid,
+        columns = GridCells.Fixed(Drawer.COLUMNS), state = grid,
         modifier = Modifier.fillMaxWidth().weight(1f),
         contentPadding = PaddingValues(top = 26.dp, bottom = 34.dp, start = 2.dp, end = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        if (recent.isNotEmpty()) {
+          item(key = "h:recent", span = { GridItemSpan(maxLineSpan) }, contentType = "head") { DrawerHead("RECENT") }
+          itemsIndexed(recent, key = { _, a -> "rec:${a.pkg}" }, contentType = { _, _ -> "tile" }) { _, app ->
+            val kk = "rec:${app.pkg}"
+            // Coming back up to this row also brings its title back into view.
+            AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; top[0] = true; if (grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 0) scope.launch { grid.animateScrollToItem(0) } },
+              onClick = { actions.launch(app) }, onLong = { st.menuFor = app }, canFocus = shown, snapFocus = { p.isRunning })
+          }
+          item(key = "h:all", span = { GridItemSpan(maxLineSpan) }, contentType = "head") { DrawerHead(if (st.drawerByUse) "MOST USED" else "A TO Z") }
+        }
         itemsIndexed(apps, key = { _, a -> a.pkg }, contentType = { _, _ -> "tile" }) { i, app ->
           val kk = "all:${app.pkg}"
-          AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; focusedIndex[0] = i },
+          AppTile(app, 146.dp, req(kk), onFocused = { lastKey[0] = kk; top[0] = recent.isEmpty() && i < Drawer.COLUMNS },
             onClick = { actions.launch(app) }, onLong = { st.menuFor = app }, canFocus = shown, snapFocus = { p.isRunning })
         }
       }

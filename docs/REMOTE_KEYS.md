@@ -60,6 +60,11 @@ Press the Sleep timer card, the row under Settings → System, or a button assig
 30, 60 and 90 minutes and off. It runs in the same optional service, because Android lets only that service turn the
 screen off. A message shows one minute before; any button then cancels it. Turning the TV off yourself clears the timer.
 
+## Kids mode button (5.0)
+Assign **Kids mode on / off** to a button in Remote key test. The first press turns kids mode on and goes Home; the next one
+asks for the PIN. Choose the apps and the PIN in Settings → Apps → Kids mode first. The time limit and bedtime run in the same
+optional service as the buttons above, and it only counts time: it doesn't see what is on screen.
+
 ## What TV Launcher does (v4.5)
 * **Never swallows keys it doesn't use.** Only D-pad, OK/Enter, Back and Menu are ever consumed. Waking from ambient
   mode, revealing the Minimal dock and leaving the Arcade attract screen used to eat the first press of *any* key,

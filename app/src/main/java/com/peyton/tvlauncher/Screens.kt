@@ -74,6 +74,7 @@ interface Actions : AmbientSource {
   /** Off → 30 → 60 → 90 minutes → off. */
   fun sleepTimer() {}
   fun startSleep(minutes: Int) {}
+  fun removeCalendar() {}
   /** Forgets the key and deletes every cached verse. */
   fun removeVerseKey() {}
   /** FUMS report for a verse that is on screen (deduplicated per foreground session). */
@@ -105,6 +106,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime
     }
     if (st.sleepOffer) SleepOffer(st, actions)
     if (st.kidsPrompt) KidsPrompt(st)
+    if (st.kidsMore) KidsMore(st)
     val a by animateFloatAsState(if (st.ambient) 1f else 0f, tween(if (st.ambient) 1600 else 350), label = "amb")
     if (st.ambient || a > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha; alpha = a }) {
       AmbientScreen(remember(st.ambientSource, st.myPhotos, st.wallpapers) { Photos.forAmbient(st.ambientSource, st.myPhotos, st.wallpapers) }, actions,
@@ -128,6 +130,13 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
   fun idleLabel(m: Int) = if (m == 0) "Never" else if (m == 60) "1 hour" else "$m minute${if (m == 1) "" else "s"}"
   fun cycleIdle(d: Int) { val i = idleOpts.indexOf(st.idleMinutes).coerceAtLeast(0); st.setIdle(idleOpts[(i + d + idleOpts.size) % idleOpts.size]) }
   var confirmRemoveKey by remember { mutableStateOf(false) }
+  var placeMenu by remember { mutableStateOf(false) }
+  var confirmRemoveCalendar by remember { mutableStateOf(false) }
+  // A closed menu puts the focus back on the row that opened it.
+  val placeRow = remember { FocusRequester() }; val calendarRow = remember { FocusRequester() }; val keyRow = remember { FocusRequester() }
+  val from = if (placeMenu) placeRow else if (confirmRemoveCalendar) calendarRow else if (confirmRemoveKey) keyRow else null
+  val lastRow = remember { arrayOfNulls<FocusRequester>(1) }
+  LaunchedEffect(from) { if (from != null) lastRow[0] = from else lastRow[0]?.let { delay(50); tryFocus(it); lastRow[0] = null } }
   Box(Modifier.fillMaxSize()) {
     Backdrop(st.backdrop)
     Row(Modifier.fillMaxSize().padding(horizontal = 64.dp, vertical = 48.dp)) {
@@ -167,13 +176,17 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         SettingRow("Home layout", st.layout.title, { st.screen = Screen.LAYOUT })
         SettingRow("Home cards", "${st.cards.count { it.value != CardSlot.OFF }} shown", { st.screen = Screen.CARDS })
         SettingRow("Clock style", "${st.clock.style.title.substringBefore(" ·")} · ${st.clock.font.title}", { st.screen = Screen.CLOCK })
+        SettingRow("Calendar", if (st.calendar == null) "Set up from phone" else "Connected · remove", { if (st.calendar == null) st.screen = Screen.PHONE_SETTINGS else confirmRemoveCalendar = true }, fr = calendarRow)
+        val byUse = { st.changeDrawer(byUse = !st.drawerByUse) }; val recentRow = { st.changeDrawer(recentRow = !st.drawerRecents) }
+        SettingRow("All apps order", if (st.drawerByUse) "Most used first" else "By name", byUse, byUse, byUse)
+        SettingRow("Recent row in All apps", if (st.drawerRecents) "On" else "Off", recentRow, recentRow, recentRow)
         SettingRow("Edit dock", "${st.favoriteApps.size} apps", { st.screen = Screen.HOME; enterDockEdit(st) })
         Section("Wallpaper")
         val wp = st.wallpapers
         fun cycleWp(d: Int) { if (wp.isEmpty()) return; val n = wp.size + 1; st.changeWallpaper(((st.wallpaperChoice + 1 + d + n) % n) - 1); actions.wallpaperChanged() }
         SettingRow("Wallpaper", if (st.wallpaperChoice !in wp.indices) "Rotate daily" else Photos.nameOf(wp[st.wallpaperChoice]), { cycleWp(1) }, { cycleWp(-1) }, { cycleWp(1) })
         Section("Display")
-        SettingRow("Weather location", st.place?.fullLabel ?: "Set ZIP code", { st.zipStatus = null; st.screen = Screen.WEATHER_ZIP })
+        SettingRow("Weather location", st.place?.fullLabel ?: "Set ZIP code", { if (st.place == null) { st.zipStatus = null; st.screen = Screen.WEATHER_ZIP } else placeMenu = true }, fr = placeRow)
         SettingRow("Clock", if (st.use24h) "24-hour" else "12-hour", { st.set24h(!st.use24h) }, { st.set24h(!st.use24h) }, { st.set24h(!st.use24h) })
         SettingRow("Weather in ambient", if (st.showWeather) "On" else "Off", { st.changeShowWeather(!st.showWeather) }, { st.changeShowWeather(!st.showWeather) }, { st.changeShowWeather(!st.showWeather) })
         SettingRow("Temperature", if (st.celsius) "°C" else "°F", { st.changeCelsius(!st.celsius) }, { st.changeCelsius(!st.celsius) }, { st.changeCelsius(!st.celsius) })
@@ -196,7 +209,7 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         Section("Verse of the day")
         val verseSlot = st.cards[HomeCard.VERSE] ?: CardSlot.OFF
         fun cycleVerse(d: Int) { val sl = CardSlot.values(); val m = LinkedHashMap(st.cards); m[HomeCard.VERSE] = sl[(sl.indexOf(verseSlot) + d + sl.size) % sl.size]; st.changeCards(m) }
-        SettingRow(if (st.verseKey) "Replace API.Bible key" else "Add API.Bible key", if (st.verseKey) "Saved · ${st.verseAbbr}" else "Scan QR", { st.keyUi = null; st.screen = Screen.VERSE_KEY })
+        SettingRow(if (st.verseKey) "Replace API.Bible key" else "Add API.Bible key", if (st.verseKey) "Saved · ${st.verseAbbr}" else "Scan QR", { st.keyUi = null; st.screen = Screen.VERSE_KEY }, fr = keyRow)
         SettingRow("Show on home", verseSlot.title, { cycleVerse(1) }, { cycleVerse(-1) }, { cycleVerse(1) })
         val flipNotice = { st.changeVerseNotice(!st.verseNotice) }
         SettingRow("Show copyright on card", if (st.verseNotice) "On" else "Off", flipNotice, flipNotice, flipNotice)
@@ -231,11 +244,22 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         SettingRow("Diagnostics", "Performance & storage", { st.screen = Screen.HEALTH })
         val ghNew = st.gh.release?.takeIf { st.gh.phase == GhPhase.AVAILABLE }
         SettingRow("Update launcher", if (ghNew != null) "●  ${ghNew.versionName} available" else st.versionLabel.ifEmpty { "From phone" }, { st.screen = Screen.UPDATE })
+        val flipCheck = { st.changeAutoCheck(!st.autoCheck) }
+        SettingRow("Check for updates once a day", if (st.autoCheck) "On" else "Off", flipCheck, flipCheck, flipCheck)
         SettingRow("Android TV settings", null, { actions.systemSettings() })
         SettingRow("Default home app", "Open", { actions.homeSettings() })
         Spacer(Modifier.height(40.dp))
       }
     }
+    if (placeMenu) OverlayMenu("Weather location", st.place?.fullLabel ?: "", null, listOf(
+      MenuItem("Change ZIP code", Icons.Filled.LocationOn) { placeMenu = false; st.zipStatus = null; st.screen = Screen.WEATHER_ZIP },
+      MenuItem("Remove location and forecast", Icons.Filled.Delete) { st.changePlace(null); placeMenu = false },
+      MenuItem("Cancel", Icons.Filled.ArrowBack) { placeMenu = false },
+    )) { placeMenu = false }
+    if (confirmRemoveCalendar) OverlayMenu("Remove your calendar?", "Its private link is deleted from this TV", null, listOf(
+      MenuItem("Remove", Icons.Filled.Delete) { actions.removeCalendar(); confirmRemoveCalendar = false },
+      MenuItem("Cancel", Icons.Filled.ArrowBack) { confirmRemoveCalendar = false },
+    )) { confirmRemoveCalendar = false }
     if (confirmRemoveKey) OverlayMenu("Remove the API.Bible key?", "Cached verses are deleted from the TV too", null, listOf(
       MenuItem("Remove", Icons.Filled.Delete) { actions.removeVerseKey(); confirmRemoveKey = false },
       MenuItem("Cancel", Icons.Filled.ArrowBack) { confirmRemoveKey = false },
