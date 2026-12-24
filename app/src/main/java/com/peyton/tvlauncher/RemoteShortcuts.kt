@@ -126,7 +126,7 @@ class RemoteShortcutService : AccessibilityService() {
 
   private var kids: KidsWatch? = null
 
-  override fun onServiceConnected() { super.onServiceConnected(); SleepTimer.attach(this); if (kids == null) kids = KidsWatch(this).also { it.attach() } }
+  override fun onServiceConnected() { super.onServiceConnected(); LauncherHealth.install(this); SleepTimer.attach(this); if (kids == null) kids = KidsWatch(this).also { it.attach() } }
   override fun onUnbind(intent: Intent?): Boolean { stopped(); return super.onUnbind(intent) }
   override fun onDestroy() { stopped(); super.onDestroy() }
   private fun stopped() { gestures.cancel(); consumed.clear(); SleepTimer.detach(this); kids?.detach(); kids = null }

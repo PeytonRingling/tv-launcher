@@ -383,6 +383,8 @@ class LauncherState(private val prefs: Prefs) {
   var hidden by mutableStateOf(prefs.hidden)
   var drawMs by mutableStateOf<Long?>(null)
   var refreshMs by mutableStateOf<Long?>(null)
+  /** After repeated crashes: [PlainHome] and no background work. */
+  var plain by mutableStateOf(false)
   /** Process start to first draw; null when the process was already running. */
   var processMs by mutableStateOf<Long?>(null)
   // ---- Kids mode (KidsMode.kt). Everything it locks goes through these setters, so no layout or button can get around it.

@@ -2,6 +2,18 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.3 (build 30)
+
+- **Plain Home**: if TV Launcher closes unexpectedly and does so again within a minute of restarting, it opens a simple list of your apps, with Update launcher, Diagnostics and settings on top. Nothing you set up is changed. **Open my normal Home** goes back, and so does installing an update.
+- Refreshing the calendar no longer does any work on the thread that draws Home.
+- A damaged backup can no longer set a bedtime that makes the launcher close.
+- Also new since 4.7, the last public release:
+  - **Calendar card**, and a row of recent apps in All apps.
+  - **Kids mode** with a PIN, a daily time limit and a bedtime.
+  - **Night mode**, a **sleep timer** and **severe weather alerts**.
+  - **Back up, restore and edit from your phone**. Your API.Bible key and calendar links are encrypted on the way when you scan the code.
+  - **Settings → System → Privacy** shows everything the launcher contacts, with a switch for each.
+
 ## 5.2 (build 29)
 
 - **Encrypted from your phone**: scan the code on the TV and your API.Bible key and calendar links are encrypted before they cross your Wi-Fi. If you type the address instead, the page warns you that they aren't. Other settings, photos and backups are still sent unencrypted inside your home network.

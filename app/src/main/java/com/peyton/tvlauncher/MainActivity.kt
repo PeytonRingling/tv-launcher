@@ -67,10 +67,12 @@ class MainActivity : ComponentActivity(), Actions {
     }
     VerseSeed.applyNoticeDefault(Prefs(this).sp, BuildConfig.VERSE_NOTICE_OFF_BY_DEFAULT)   // before the first frame: no flip
     st = LauncherState(Prefs(this))
+    if (Prefs(this).lastVersionCode != BuildConfig.VERSION_CODE.toLong()) LauncherHealth.forgive(this)   // an update may have fixed it
+    st.plain = LauncherHealth.keepsCrashing(this)
     // Cold start: last dock + frosted backdrop from app storage, before the first frame (a few small PNGs), so the dock
     // and glass are complete immediately; the live app load below swaps in identical entries without any reflow.
-    st.dockSnapshot = DockCache.load(this)
-    DockCache.loadBackdrop(this)?.let {
+    if (!st.plain) st.dockSnapshot = DockCache.load(this)
+    if (!st.plain) DockCache.loadBackdrop(this)?.let {
       backdropKey = getSharedPreferences("launcher", MODE_PRIVATE).getString("backdropKey", null)
       st.backdrop = it; st.wallpaper = it
     }   // sharp wallpaper crossfades in over it
@@ -84,18 +86,6 @@ class MainActivity : ComponentActivity(), Actions {
       // Resume deferred work after traversal, outside the first draw.
       it.post { firstFrame.complete(Unit) }
     }
-    @Suppress("DEPRECATION")
-    frames = FrameStats.attach(window, windowManager.defaultDisplay.refreshRate)
-    lifecycleScope.launch {
-      androidx.compose.runtime.snapshotFlow {
-        when {
-          st.ambient -> "Ambient"
-          st.screen != Screen.HOME -> st.screen.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
-          st.allApps -> "All apps"
-          else -> "Home, ${st.layout.title}"
-        }
-      }.collect { FrameStats.screen(it) }
-    }
     val filter = android.content.IntentFilter().apply {
       addAction(Intent.ACTION_PACKAGE_ADDED)
       addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -104,21 +94,6 @@ class MainActivity : ComponentActivity(), Actions {
       addDataScheme("package")
     }
     androidx.core.content.ContextCompat.registerReceiver(this, packages, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
-    // Keep the snapshot in step with the live dock (after loads, edits, installs/uninstalls), off the main thread.
-    lifecycleScope.launch {
-      // Retain metadata only, so a memory trim can release the original bitmaps.
-      var saved = DockCache.keys(st.dockSnapshot)
-      androidx.compose.runtime.snapshotFlow { if (st.appsLoaded) st.favoriteApps else null }
-        .filterNotNull().distinctUntilChanged().debounce(1500L)
-        .collect { favs ->
-          val current = DockCache.keys(favs)
-          if (current == null || current != saved) {
-            withContext(Dispatchers.IO) { DockCache.save(this@MainActivity, favs) }
-            saved = current
-          }
-        }
-    }
-
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         when {
@@ -156,6 +131,44 @@ class MainActivity : ComponentActivity(), Actions {
 
     // Background photo worker finished one photo → refresh thumbnails / ambient plan.
     Ingest.onDone = ingestDone
+    // Quiet GitHub update check: at most once a day, well after the cold start, never installs anything by itself.
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        delay(20_000)
+        while (true) { quietGitHubCheck(); delay(60 * 60_000L) }
+      }
+    }
+    if (!st.plain) startExtras()
+  }
+
+  /** Everything beyond opening apps, settings and updates. Skipped after repeated crashes. */
+  private fun startExtras() {
+    @Suppress("DEPRECATION")
+    frames = FrameStats.attach(window, windowManager.defaultDisplay.refreshRate)
+    lifecycleScope.launch {
+      androidx.compose.runtime.snapshotFlow {
+        when {
+          st.ambient -> "Ambient"
+          st.screen != Screen.HOME -> st.screen.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+          st.allApps -> "All apps"
+          else -> "Home, ${st.layout.title}"
+        }
+      }.collect { FrameStats.screen(it) }
+    }
+    // Keep the snapshot in step with the live dock (after loads, edits, installs/uninstalls), off the main thread.
+    lifecycleScope.launch {
+      // Retain metadata only, so a memory trim can release the original bitmaps.
+      var saved = DockCache.keys(st.dockSnapshot)
+      androidx.compose.runtime.snapshotFlow { if (st.appsLoaded) st.favoriteApps else null }
+        .filterNotNull().distinctUntilChanged().debounce(1500L)
+        .collect { favs ->
+          val current = DockCache.keys(favs)
+          if (current == null || current != saved) {
+            withContext(Dispatchers.IO) { DockCache.save(this@MainActivity, favs) }
+            saved = current
+          }
+        }
+    }
     loadPhotos()
     lifecycleScope.launch { firstFrame.await(); weather.start(); weather.startAlerts(); CalendarController(this@MainActivity, st, calendar).start() }
     // Private builds only: move a compiled-in API.Bible key into private storage once (retries on network errors).
@@ -195,13 +208,6 @@ class MainActivity : ComponentActivity(), Actions {
         }
       }
     }
-    // Quiet GitHub update check: at most once a day, well after the cold start, never installs anything by itself.
-    lifecycleScope.launch {
-      repeatOnLifecycle(Lifecycle.State.STARTED) {
-        delay(20_000)
-        while (true) { quietGitHubCheck(); delay(60 * 60_000L) }
-      }
-    }
     // Idle → ambient.
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -214,6 +220,7 @@ class MainActivity : ComponentActivity(), Actions {
         }
       }
     }
+    lifecycleScope.launch { delay(LauncherHealth.QUICK_MS); LauncherHealth.forgive(this@MainActivity) }
   }
 
   override fun onResume() {
@@ -227,7 +234,7 @@ class MainActivity : ComponentActivity(), Actions {
     if (trimmed) {
       trimmed = false
       wallpaperChanged()
-      dailyPhoto.refresh()
+      if (!st.plain) dailyPhoto.refresh()
     }
     inputJob?.cancel()
     inputJob = lifecycleScope.launch {
@@ -386,8 +393,8 @@ class MainActivity : ComponentActivity(), Actions {
         !st.kidsHasPin || st.kidsApps.isEmpty() -> say("Set up kids mode in Settings › Apps first.")
         else -> { st.startKids(); say("Kids mode is on") }
       }
-      RemoteKeys.ALL_APPS -> { st.goHome(false); st.allApps = true }
-      RemoteKeys.INPUTS -> { st.goHome(false); st.inputsOpen = true }
+      RemoteKeys.ALL_APPS -> { st.goHome(false); st.allApps = !st.plain }
+      RemoteKeys.INPUTS -> { st.goHome(false); st.inputsOpen = !st.plain }
       RemoteKeys.SETTINGS -> systemSettings()
       RemoteKeys.SLEEP -> sleepTimer()
       else -> {
@@ -412,6 +419,7 @@ class MainActivity : ComponentActivity(), Actions {
   // ------------------------------------------------------------ Actions
 
   override fun startAmbient() {
+    if (st.plain) return
     st.menuFor = null; st.inputsOpen = false; st.moving = null; st.allApps = false; st.kidsPrompt = false; st.kidsMore = false; st.sleepOffer = false
     st.ambient = true
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -460,6 +468,7 @@ class MainActivity : ComponentActivity(), Actions {
   }
 
   private val calendar by lazy { Prefs(this).calendar }
+  override fun normalHome() { LauncherHealth.forgive(this); recreate() }
   override fun removeCalendar() { calendar.clear(); st.calendar = null }
   private val dailyPhoto by lazy { DailyPhoto(this, st) }
 
