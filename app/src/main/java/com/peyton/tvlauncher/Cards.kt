@@ -38,6 +38,8 @@ import java.util.Locale
 private val CardDark = Color(0xFF101115)
 const val NO_ZIP = "Set your ZIP code in Settings › Weather location to see the forecast."
 const val NO_VERSE_KEY = "Add your API.Bible key in Settings."
+/** Why there is no forecast yet. */
+fun waiting(st: LauncherState) = if (st.online(Net.Service.WEATHER)) "Waiting for the forecast…" else "Turned off in Settings › Privacy."
 private val CardShape = RoundedCornerShape(24.dp)
 
 /** Cards beside the clock all get this one size, whatever the card type or content, so the left and right cards match. */
@@ -61,9 +63,9 @@ fun CardStack(cards: List<HomeCard>, st: LauncherState, actions: Actions, canFoc
 fun HomeCardView(card: HomeCard, st: LauncherState, actions: Actions, canFocus: Boolean, width: Dp) {
   when (card) {
     HomeCard.WEATHER -> if (st.place == null) Placeholder("WEATHER", NO_ZIP, width)
-      else st.weather?.let { WeatherCard(it, st.celsius, Modifier.cardSize(width), st.place!!.label) } ?: Placeholder("WEATHER", "Waiting for the forecast…", width)
+      else st.weather?.let { WeatherCard(it, st.celsius, Modifier.cardSize(width), st.place!!.label) } ?: Placeholder("WEATHER", waiting(st), width)
     HomeCard.WEATHER3 -> if (st.place == null) Placeholder("3-DAY", NO_ZIP, width)
-      else st.weather?.let { Weather3Card(it, st.celsius, width, st.place!!.label) } ?: Placeholder("3-DAY", "Waiting for the forecast…", width)
+      else st.weather?.let { Weather3Card(it, st.celsius, width, st.place!!.label) } ?: Placeholder("3-DAY", waiting(st), width)
     HomeCard.INPUTS -> InputsCard(st.inputs, canFocus, { st.inputsOpen = true }, Modifier.cardSize(width))
     HomeCard.DATE -> DateCard(width)
     HomeCard.RECENT -> RecentCard(st, actions, canFocus, width)

@@ -75,6 +75,8 @@ interface Actions : AmbientSource {
   fun sleepTimer() {}
   fun startSleep(minutes: Int) {}
   fun removeCalendar() {}
+  /** A switch in Settings › Privacy changed. */
+  fun netChanged() {}
   /** Forgets the key and deletes every cached verse. */
   fun removeVerseKey() {}
   /** FUMS report for a verse that is on screen (deduplicated per foreground session). */
@@ -103,6 +105,7 @@ fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime
       Screen.PHONE_SETTINGS -> PhoneSettingsScreen(st, actions)
       Screen.REMOTE_KEYS -> RemoteKeysScreen(st)
       Screen.KIDS -> KidsScreen(st)
+      Screen.PRIVACY -> PrivacyScreen(st, actions)
     }
     if (st.sleepOffer) SleepOffer(st, actions)
     if (st.kidsPrompt) KidsPrompt(st)
@@ -238,6 +241,7 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         SettingRow("Streaming buttons in other apps", if (st.streamService) "On" else "Off", { actions.remoteSettings() })
         T("Optional • Opens Accessibility settings. TV Launcher streaming buttons opens your apps from inside other apps and runs the sleep timer. Turn off if volume or navigation repeats change.", 13.sp, maxLines = 3)
         Section("System")
+        SettingRow("Privacy", if (st.netOn) "What leaves this TV" else "Internet use is off", { st.screen = Screen.PRIVACY })
         SettingRow("Back up, restore & edit from phone", "Scan QR", { st.screen = Screen.PHONE_SETTINGS })
         val sleepLeft = remember(rememberNow() / 5_000, SleepTimer.deadline) { SleepTimer.minutesLeft() }
         SettingRow("Sleep timer", if (!st.streamService) "Needs streaming buttons service" else if (sleepLeft == 0) "Off" else "$sleepLeft min left", { actions.sleepTimer() })

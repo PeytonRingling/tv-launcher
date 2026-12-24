@@ -17,8 +17,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** One launchable app on the TV. */
 data class AppEntry(
@@ -145,6 +143,7 @@ object Apps {
 
 class Prefs(ctx: Context) {
   internal val sp = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+  init { Net.sp = sp }
   /** Verse of the day key + cache live in their own private prefs files (excluded from backups), not in "launcher". */
   internal val verse = VerseStore(ctx)
   var favorites: List<String>
@@ -212,7 +211,7 @@ object WeatherApi {
     "&hourly=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit&timezone=auto&forecast_days=4"
 
   fun fetchJson(p: WeatherPlace?): String? = if (p == null) null else try {
-    val c = URL(url(p)).openConnection() as HttpURLConnection
+    val c = Net.open(Net.Service.WEATHER, url(p))
     c.connectTimeout = 8000; c.readTimeout = 8000
     c.setRequestProperty("User-Agent", "TvLauncher/1.0")
     try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
@@ -360,7 +359,7 @@ object Photos {
 
 // ---------------------------------------------------------------- UI state
 
-enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH, PHONE_SETTINGS, KIDS }
+enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH, PHONE_SETTINGS, KIDS, PRIVACY }
 
 enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
@@ -429,6 +428,22 @@ class LauncherState(private val prefs: Prefs) {
     set(v) { if (v == Screen.HOME || unlocked()) screenState = v }
   var ambient by mutableStateOf(false)
   var place by mutableStateOf(prefs.weatherPlace)
+  // ---- Settings › Privacy. [Net.open] enforces the stored switches; these mirror them so the screen follows.
+  var netOn by mutableStateOf(prefs.sp.getBoolean(Net.ON, true)); private set
+  private var netOff by mutableStateOf(prefs.sp.getStringSet(Net.OFF_LIST, emptySet())!!.toSet())
+  /** Switched on by itself, whatever the main switch says. */
+  fun wants(s: Net.Service) = when (s) { Net.Service.ALERTS -> alertsOn; Net.Service.UPDATES -> autoCheck; else -> s.name !in netOff }
+  fun online(s: Net.Service) = netOn && wants(s)
+  fun changeNet(on: Boolean) { netOn = on; prefs.sp.edit().putBoolean(Net.ON, on).apply(); dropOffline() }
+  fun toggleService(s: Net.Service) { netOff = if (s.name in netOff) netOff - s.name else netOff + s.name; prefs.sp.edit().putStringSet(Net.OFF_LIST, netOff).apply(); dropOffline() }
+  /** A forecast would only go stale, and a verse may not be shown without its report. Saved calendar events stay. */
+  private fun dropOffline() {
+    if (!online(Net.Service.WEATHER)) { prefs.weatherJson = null; weather = null }
+    verseStatus = if (online(Net.Service.VERSE)) null else VerseStatus.OFF
+    if (verseStatus != null) verse = null
+    clearAlerts()
+  }
+
   var weather by mutableStateOf(if (prefs.weatherPlace != null) WeatherApi.parse(prefs.weatherJson, prefs.weatherAt) else null)
   // ---- Verse of the day (API.Bible). Today's cached verse is read before the first frame, so the card never pops in.
   var verseKey by mutableStateOf(prefs.verse.hasKey)
@@ -436,9 +451,12 @@ class LauncherState(private val prefs: Prefs) {
   /** Settings › Verse of the day › Show copyright on card. ON by default (API.Bible terms); private builds seed it off once. */
   var verseNotice by mutableStateOf(prefs.sp.getBoolean(VerseSeed.NOTICE, true))
   fun changeVerseNotice(v: Boolean) { verseNotice = v; prefs.sp.edit().putBoolean(VerseSeed.NOTICE, v).apply() }
-  var verse by mutableStateOf(prefs.verse.get(java.time.LocalDate.now()))
+  private val verseState = mutableStateOf(if (online(Net.Service.VERSE)) prefs.verse.get(java.time.LocalDate.now()) else null)
+  var verse: Verse?
+    get() = verseState.value
+    set(v) { verseState.value = if (online(Net.Service.VERSE)) v else null }
   /** Last sync error (null = fine). Shown on the card only when there's no verse for today. */
-  var verseStatus by mutableStateOf<VerseStatus?>(null)
+  var verseStatus by mutableStateOf(if (online(Net.Service.VERSE)) null else VerseStatus.OFF)
   /** Bumped on every foreground session; the card re-reports FUMS for the verse it shows. */
   var verseSession by mutableIntStateOf(0)
   var keyUi by mutableStateOf<KeyUi?>(null)
@@ -642,7 +660,7 @@ class LauncherState(private val prefs: Prefs) {
   /** A backup was restored into the prefs: show it everywhere without restarting. */
   fun reload() {
     val n = LauncherState(prefs)
-    favorites = n.favorites; hidden = n.hidden; place = n.place; weather = n.weather; verseNotice = n.verseNotice
+    favorites = n.favorites; hidden = n.hidden; place = n.place; netOn = n.netOn; netOff = n.netOff; verseStatus = n.verseStatus; verse = if (verseStatus == null) verse else null; weather = n.weather; verseNotice = n.verseNotice
     ambientSource = n.ambientSource; wallpaperChoice = n.wallpaperChoice; idleMinutes = n.idleMinutes
     use24h = n.use24h; celsius = n.celsius; showWeather = n.showWeather
     layout = n.layout; cards = n.cards; clock = n.clock; countdown = n.countdown; note = n.note; autoEnhance = n.autoEnhance

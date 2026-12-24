@@ -102,6 +102,8 @@ class CalendarTest {
   @Test fun nothingElseLeavesTheTv() {
     val hosts = java.io.File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { f -> Regex("https?://([a-z0-9-]+(?:\\.[a-z0-9-]+)+)").findAll(f.readText()).map { it.groupValues[1] } }.toSortedSet()
     assertEquals(sortedSetOf("api.github.com", "api.open-meteo.com", "api.weather.gov", "api.zippopotam.us", "fums.api.bible", "rest.api.bible"), hosts)
+    assertEquals(hosts + "github.com", Net.Service.values().flatMap { it.hosts }.toSet())
+    assertEquals("every request goes through Net.open", listOf("Net.kt"), java.io.File("src/main/java").walk().filter { it.extension == "kt" && Regex("openConnection|openStream|DatagramSocket|SSLSocket|WebView\\b").containsMatchIn(it.readText()) }.map { it.name }.toList())
     assertEquals(0, ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
   }
 

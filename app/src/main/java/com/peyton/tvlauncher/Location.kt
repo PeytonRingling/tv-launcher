@@ -3,8 +3,6 @@ package com.peyton.tvlauncher
 import android.view.KeyEvent
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Weather location, entered on the TV as a US ZIP code (nothing location-specific is compiled into the APK). */
 data class WeatherPlace(val zip: String, val city: String, val state: String, val lat: Double, val lon: Double) {
@@ -37,7 +35,7 @@ object ZipLookup {
   fun lookup(zip: String): ZipResult {
     if (!isValid(zip)) return ZipResult.Failed("Enter all 5 digits of the ZIP code.")
     return try {
-      val c = URL("$apiBase/us/$zip").openConnection() as HttpURLConnection
+      val c = Net.open(Net.Service.WEATHER, "$apiBase/us/$zip")
       c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "TvLauncher/1.0")
       try {
         when (val code = c.responseCode) {
@@ -47,6 +45,8 @@ object ZipLookup {
           else -> ZipResult.Failed("The ZIP lookup service had a problem (HTTP $code). Try again later.")
         }
       } finally { c.disconnect() }
+    } catch (e: Net.Off) {
+      ZipResult.Failed(e.message!!)
     } catch (_: IOException) {
       ZipResult.Failed("No internet connection. Check the network and try again.")
     }

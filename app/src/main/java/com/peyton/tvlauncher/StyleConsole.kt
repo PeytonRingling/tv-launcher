@@ -159,7 +159,7 @@ fun ConsoleHome(env: HomeEnv) {
       Column(Modifier.weight(1f).height(StripH).clip(RoundedCornerShape(10.dp)).background(Color(0x26FFFFFF)).padding(horizontal = 16.dp, vertical = 10.dp)) {
         T("WEATHER" + (StyleData.place(st)?.let { "  ·  ${it.uppercase()}" } ?: ""), 11.sp, weight = FontWeight.Bold, color = ConsoleAccent, spacing = 1.5.sp, family = SpaceGrotesk, maxLines = 1)
         val w = st.weather
-        if (w == null) T(if (st.place == null) "Set a ZIP in Settings" else "Waiting for the forecast…", 13.5.sp, Modifier.padding(top = 4.dp), family = SpaceGrotesk)
+        if (w == null) T(if (st.place == null) "Set a ZIP in Settings" else waiting(st), 13.5.sp, Modifier.padding(top = 4.dp), family = SpaceGrotesk)
         else Row(Modifier.padding(top = 4.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           w.hours.take(5).forEach { h ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

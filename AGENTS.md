@@ -1,12 +1,12 @@
 # AGENTS.md: TV Launcher ("Glass Dock", com.peyton.tvlauncher)
 
-Kotlin + Jetpack Compose home-screen app for Peyton's Hisense Google TV (D-pad only). Development version **5.0, versionCode 27**. See app/build.gradle.kts for current defaults.
+Kotlin + Jetpack Compose home-screen app for Peyton's Hisense Google TV (D-pad only). Development version **5.1, versionCode 28**. See app/build.gradle.kts for current defaults.
 
 ## Build / test
 ```bash
 ./gradlew test                       # Robolectric unit + screenshot tests (renders to screens/, git-ignored)
 ./gradlew testDebugUnitTest          # same, debug variant only
-./gradlew assembleRelease -Pvc=27 -Pvn=5.0   # release APK -> app/build/outputs/apk/release/app-release.apk
+./gradlew assembleRelease -Pvc=28 -Pvn=5.1   # release APK -> app/build/outputs/apk/release/app-release.apk
 tools/make-testapks.sh               # regenerate git-ignored testapks/ fixtures for UpdaterE2ETest (skipped if absent)
 ```
 Needs JDK 17+ and an Android SDK with platform 34 and build-tools 34.0.0 (`local.properties` `sdk.dir=…` or `ANDROID_HOME`).
@@ -27,7 +27,7 @@ Needs JDK 17+ and an Android SDK with platform 34 and build-tools 34.0.0 (`local
   Never commit NIV text: tests use public-domain WEB fixtures (`app/src/test/resources/apibible/`); only references ship.
 * **Calendar links** are secrets too: only in `calendar_secret` prefs (excluded from both backups), never logged, never sent back to the phone page.
 * **Nothing leaves the TV unless a feature can't work without it** (Peyton's rule). A new server, field or upload needs his OK, a row in README › What leaves the TV
-  and the host list in `CalendarTest.nothingElseLeavesTheTv`. No analytics or crash reporting; `allowBackup` stays false.
+  and the host list in `CalendarTest.nothingElseLeavesTheTv`. All requests go through `Net.open` (Net.kt), which enforces Settings › Privacy. No analytics or crash reporting; `allowBackup` stays false.
 * The launcher never scans the TV's shared storage. Phone photo upload / updates run only on a LAN-only, PIN-protected server
   while that screen is open.
 

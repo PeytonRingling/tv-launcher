@@ -23,8 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -43,7 +41,7 @@ object WxAlerts {
 
   /** Null = couldn't be checked (keep what is shown until it ends). */
   fun fetch(p: WeatherPlace): List<WxAlert>? = try {
-    val c = URL(url(p)).openConnection() as HttpURLConnection
+    val c = Net.open(Net.Service.ALERTS, url(p))
     c.connectTimeout = 8000; c.readTimeout = 8000
     c.setRequestProperty("User-Agent", "TvLauncher/1.0"); c.setRequestProperty("Accept", "application/geo+json")
     try { if (c.responseCode == 200) parse(c.inputStream.bufferedReader().readText()) else null } finally { c.disconnect() }
