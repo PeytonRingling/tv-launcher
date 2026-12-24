@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity(), Actions {
           st.ambient -> stopAmbient()
           st.kidsPrompt -> st.kidsPrompt = false
           st.kidsNewPin -> st.kidsNewPin = false
+          st.kidsMore -> st.kidsMore = false
           st.sleepOffer -> st.sleepOffer = false
           st.dockEdit != null -> st.dockEdit = null
           st.menuFor != null -> st.menuFor = null
@@ -156,7 +157,7 @@ class MainActivity : ComponentActivity(), Actions {
     // Background photo worker finished one photo → refresh thumbnails / ambient plan.
     Ingest.onDone = ingestDone
     loadPhotos()
-    lifecycleScope.launch { firstFrame.await(); weather.start(); weather.startAlerts() }
+    lifecycleScope.launch { firstFrame.await(); weather.start(); weather.startAlerts(); CalendarController(this@MainActivity, st, calendar).start() }
     // Private builds only: move a compiled-in API.Bible key into private storage once (retries on network errors).
     if (BuildConfig.API_BIBLE_SEED.isNotEmpty()) lifecycleScope.launch {
       while (!st.verseKey) {
@@ -221,6 +222,7 @@ class MainActivity : ComponentActivity(), Actions {
     RemoteShortcutService.launcherActive = hasWindowFocus()
     st.streamService = StreamingButtons.serviceOn(this)
     st.screenReader = screenReaderOn(this)
+    if (KidsTime.stopped) { KidsTime.stopped = false; if (st.kidsStop() != null) st.kidsPrompt = true }
     if (loadJob?.isActive != true && (!st.appsLoaded || dirtyApps || SystemClock.uptimeMillis() - lastScan > 300_000L)) reloadApps()
     if (trimmed) {
       trimmed = false
@@ -379,6 +381,11 @@ class MainActivity : ComponentActivity(), Actions {
   private fun openKeyTarget(t: String, resolved: Intent?) {
     if (!Kids.allows(Prefs(this).sp, t)) { st.unlocked(); return }
     when (t) {
+      RemoteKeys.KIDS -> when {
+        st.kidsOn -> { st.goHome(false); st.unlocked() }
+        !st.kidsHasPin || st.kidsApps.isEmpty() -> say("Set up kids mode in Settings › Apps first.")
+        else -> { st.startKids(); say("Kids mode is on") }
+      }
       RemoteKeys.ALL_APPS -> { st.goHome(false); st.allApps = true }
       RemoteKeys.INPUTS -> { st.goHome(false); st.inputsOpen = true }
       RemoteKeys.SETTINGS -> systemSettings()
@@ -405,7 +412,7 @@ class MainActivity : ComponentActivity(), Actions {
   // ------------------------------------------------------------ Actions
 
   override fun startAmbient() {
-    st.menuFor = null; st.inputsOpen = false; st.moving = null; st.allApps = false; st.kidsPrompt = false; st.sleepOffer = false
+    st.menuFor = null; st.inputsOpen = false; st.moving = null; st.allApps = false; st.kidsPrompt = false; st.kidsMore = false; st.sleepOffer = false
     st.ambient = true
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     ambientJob?.cancel()
@@ -422,7 +429,7 @@ class MainActivity : ComponentActivity(), Actions {
   }
 
   override fun launch(app: AppEntry) {
-    if (st.kidsOn && app.pkg !in st.kidsApps) { st.unlocked(); return }
+    if (st.kidsOn && !Kids.allows(Prefs(this).sp, app.pkg)) { st.unlocked(); return }
     val i = shortcutIntent(app) ?: Apps.launchIntent(this, app)
     if (i != null && (start(i) || Apps.intentFor(this, app.pkg)?.let { start(it) } == true)) launched(app.pkg, app.label)
     else Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
@@ -433,7 +440,8 @@ class MainActivity : ComponentActivity(), Actions {
   private fun launched(pkg: String, label: String) {
     st.noteLaunch(pkg)
     feedback?.cancel()
-    feedback = Toast.makeText(this, "Opening $label", Toast.LENGTH_SHORT).also { it.show() }
+    val left = if (st.kidsOn) KidsTime.left(Prefs(this).sp) else null
+    feedback = Toast.makeText(this, "Opening $label" + if (left != null) " · ${minutesLabel(left)} left" else "", Toast.LENGTH_SHORT).also { it.show() }
   }
 
   private fun shortcutIntent(app: AppEntry) = app.component?.let {
@@ -447,10 +455,12 @@ class MainActivity : ComponentActivity(), Actions {
       firstFrame.await()
       val list = withContext(Dispatchers.IO) { Recents.query(this@MainActivity) }
       st.usageAccess = list != null
-      if (list != null && list.isNotEmpty()) st.recents = (list + st.recents).distinct().take(8)
+      if (list != null && list.isNotEmpty()) { st.recents = (list + st.recents).distinct().take(8); st.refreshDrawer() }
     }
   }
 
+  private val calendar by lazy { Prefs(this).calendar }
+  override fun removeCalendar() { calendar.clear(); st.calendar = null }
   private val dailyPhoto by lazy { DailyPhoto(this, st) }
 
   override fun appInfo(app: AppEntry) {
@@ -810,9 +820,30 @@ class MainActivity : ComponentActivity(), Actions {
 
   private val phoneHooks = object : PhoneHooks {
     override fun state() = onMain { PhoneEdit.state(st) }.put("diag", LauncherHealth.report(this@MainActivity, st)).toString()
-    override fun save(o: org.json.JSONObject) = onMain {
-      val wall = st.wallpaperChoice
-      PhoneEdit.save(st, o).also { if (st.wallpaperChoice != wall) wallpaperChanged() }
+    override fun save(o: org.json.JSONObject): String? {
+      // A new calendar link is tried once before anything is saved. This is a server thread, so it may wait.
+      val raw = o.optString("calendar").trim(); var link: String? = null; var events = emptyList<CalEvent>()
+      if (raw.isNotEmpty()) {
+        link = CalendarFeed.clean(raw) ?: return "That calendar link isn't valid. It should start with https:// or webcal://."
+        val have = if (o.optBoolean("calendarClear")) emptyList() else calendar.links
+        if (link in have) return "That calendar is already on the TV."
+        if (have.size >= CalendarStore.MAX_LINKS) return "The TV holds ${CalendarStore.MAX_LINKS} calendars. Remove them first."
+        events = try { CalendarFeed.fetch(link) } catch (e: CalendarFeed.Bad) { return e.message }
+      }
+      return onMain {
+        val wall = st.wallpaperChoice
+        PhoneEdit.save(st, o)?.let { return@onMain it }
+        if (st.wallpaperChoice != wall) wallpaperChanged()
+        if (o.optBoolean("calendarClear")) calendar.clear()
+        if (link != null) {
+          calendar.add(link, events)
+          // A new calendar with no card would look like nothing happened.
+          if ((st.cards[HomeCard.CALENDAR] ?: CardSlot.OFF) == CardSlot.OFF) st.changeCards(LinkedHashMap(st.cards).apply {
+            put(HomeCard.CALENDAR, if (Look.inSlot(st.cards, CardSlot.LEFT).size <= Look.inSlot(st.cards, CardSlot.RIGHT).size) CardSlot.LEFT else CardSlot.RIGHT) })
+        }
+        st.calendar = calendar.events()
+        null
+      }
     }
     override fun restoreSettings(o: org.json.JSONObject): String? {
       Backup.apply(Prefs(this@MainActivity).sp, o)?.let { return it }
@@ -854,7 +885,7 @@ class MainActivity : ComponentActivity(), Actions {
   private fun offerSleep() {
     val now = java.time.LocalDateTime.now()
     if (!st.night.offerSleep || !st.night.active(now) || !SleepTimer.available || SleepTimer.deadline != 0L) return
-    if (st.ambient || st.screen != Screen.HOME || st.allApps || st.menuFor != null || st.inputsOpen || st.dockEdit != null || st.moving != null || st.kidsPrompt) return
+    if (st.ambient || st.screen != Screen.HOME || st.allApps || st.menuFor != null || st.inputsOpen || st.dockEdit != null || st.moving != null || st.kidsPrompt || st.kidsMore) return
     if (SystemClock.uptimeMillis() - lastInput < 4_000L) return
     val sp = Prefs(this).sp; val night = st.night.night(now).toEpochDay()
     if (sp.getLong("nightOffered", 0L) == night) return
@@ -876,6 +907,7 @@ class MainActivity : ComponentActivity(), Actions {
 
   /** Background check (see onCreate): quiet, at most once a day; only ever shows the "update available" badge. */
   private suspend fun quietGitHubCheck() {
+    if (!st.autoCheck) return
     val prefs = Prefs(this)
     if (st.gh.phase in setOf(GhPhase.AVAILABLE, GhPhase.CHECKING, GhPhase.DOWNLOADING)) return
     if (System.currentTimeMillis() - prefs.ghLastCheck < 24 * 60 * 60_000L) return

@@ -36,6 +36,7 @@ enum class HomeCard(val title: String, val blurb: String) {
   NOTE("Note", "A short message you type"),
   VERSE("Verse of the day", "NIV via API.Bible (needs your key)"),
   SLEEP("Sleep timer", "Turns the TV off in 30, 60 or 90 minutes"),
+  CALENDAR("Calendar", "Your next events, from a private calendar link"),
 }
 
 enum class ClockStyle(val title: String) {

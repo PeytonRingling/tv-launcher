@@ -73,6 +73,7 @@ fun HomeCardView(card: HomeCard, st: LauncherState, actions: Actions, canFocus: 
     HomeCard.NOTE -> NoteCard(st.note, width)
     HomeCard.VERSE -> VerseCard(st, actions, width)
     HomeCard.SLEEP -> SleepCard(actions, canFocus, width)
+    HomeCard.CALENDAR -> CalendarCard(st.calendar, st.use24h, width)
   }
 }
 
@@ -291,6 +292,21 @@ private fun CountdownCard(c: Countdown, width: Dp) {
     T(if (left == 0L) c.title.ifBlank { "It's the day!" } else "${if (left > 0) "until" else "since"} ${c.title.ifBlank { "the big day" }}", 13.5.sp, weight = FontWeight.SemiBold, shadow = TextShadow, maxLines = 2)
     T("${next.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)}, ${next.month.getDisplayName(TextStyle.SHORT, Locale.US)} ${next.dayOfMonth}${if (next.year != today.year) ", ${next.year}" else ""}",
       11.5.sp, Modifier.padding(top = 2.dp), weight = FontWeight.Medium, color = Ink.copy(alpha = 0.78f), shadow = TextShadow)
+  }
+}
+
+@Composable
+private fun CalendarCard(events: List<CalEvent>?, h24: Boolean, width: Dp) {
+  val now = rememberNow()
+  val items = remember(events, now / 60_000, h24) { events?.let { Agenda.items(it, now, h24) } }
+  Column(Modifier.cardSize(width).frosted(CardShape).padding(horizontal = 18.dp, vertical = 14.dp)) {
+    CardTitle(if (items?.firstOrNull()?.today == true) "TODAY" else "CALENDAR")
+    if (items == null) { T("Add your calendar link in Settings › Home screen › Calendar.", 13.sp, color = Ink.copy(alpha = 0.85f), shadow = TextShadow, maxLines = 3); return@Column }
+    if (items.none { it.today }) T("Nothing else today", 13.sp, Modifier.padding(bottom = 7.dp), weight = FontWeight.Medium, color = Ink.copy(alpha = 0.85f), shadow = TextShadow)
+    items.take(if (items.any { it.today }) 3 else 2).forEach { e ->
+      T(e.title, 13.5.sp, weight = FontWeight.SemiBold, shadow = TextShadow, maxLines = 1)
+      T(e.whenText, 11.sp, Modifier.padding(bottom = 7.dp), weight = FontWeight.Medium, color = Ink.copy(alpha = 0.8f), shadow = TextShadow, maxLines = 1)
+    }
   }
 }
 

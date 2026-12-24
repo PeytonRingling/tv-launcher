@@ -214,8 +214,39 @@ class RemoteKeysActivityTest {
     val zip = req("/backup"); a.st.changeNote("changed since")
     req("/restore", zip); until { a.st.phoneUi?.ok == true && a.st.phoneUi?.message == "Settings restored." }
     assertEquals("From phone", a.st.note)
+    // A calendar link is tried before it's saved, puts the card on Home and is never sent back.
+    val soon = java.time.Instant.now().plusSeconds(3600).toString().take(19).filter { it.isLetterOrDigit() } + "Z"
+    CalendarFeed.allowHttp = true
+    try { FakeHttp { FakeHttp.Res(200, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Dinner\r\nDTSTART:$soon\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n") }.use { web ->
+      fun save(link: String, note: String, clear: Boolean = false) = req("/save", """{"note":"$note","dock":["com.netflix.ninja"],"calendar":"$link","calendarClear":$clear}""".toByteArray()).decodeToString()
+      assertFalse(org.json.JSONObject(save("ftp://x", "bad")).optBoolean("ok")); assertEquals("nothing else was saved either", "From phone", a.st.note)
+      assertTrue(org.json.JSONObject(save("${web.base}/private-token.ics", "ok")).getBoolean("ok"))
+      assertEquals(listOf("Dinner"), a.st.calendar?.map { it.title }); assertNotEquals(CardSlot.OFF, a.st.cards[HomeCard.CALENDAR])
+      val state = req("/state").decodeToString(); assertTrue(org.json.JSONObject(state).getBoolean("calendar")); assertFalse("private-token" in state)
+      assertTrue(save("${web.base}/private-token.ics", "again").contains("already"))
+      save("", "gone", clear = true); assertNull(a.st.calendar)
+    } } finally { CalendarFeed.allowHttp = false }
     a.st.screen = Screen.SETTINGS; a.stopPhoneServer()
     assertNull(a.st.phoneUi); c.pause().stop().destroy()
+  }
+
+  @Test fun calendarRefreshesWhenDue() {
+    fun ics(t: String) = FakeHttp.Res(200, "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:$t\nDTSTART;VALUE=DATE:${java.time.LocalDate.now().toString().filter { it != '-' }}\nEND:VEVENT\nEND:VCALENDAR\n")
+    FakeHttp { ics("New") }.use { web ->
+      val store = CalendarStore(ctx); store.clear(); store.add("${web.base}/a.ics", listOf(CalEvent("Saved", 0, Long.MAX_VALUE, false))); store.done(0)
+      val c = Robolectric.buildActivity(MainActivity::class.java).create(); val st = c.get().st
+      assertEquals("the saved events are there before the first frame", listOf("Saved"), st.calendar?.map { it.title })
+      c.start().postCreate(null).resume().visible()
+      fun until(ok: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!ok() && System.currentTimeMillis() < end) { main.idle(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); Thread.sleep(10) }; assertTrue(ok()) }
+      fun later(ms: Long) { main.idleFor(java.time.Duration.ofMillis(ms)); repeat(30) { main.idle(); Thread.sleep(10) } }
+      until { st.calendar?.map { it.title } == listOf("New") && System.currentTimeMillis() - store.at < 60_000 }; assertEquals(1, web.requests.size)
+      c.pause().stop(); later(1000); c.restart().resume(); later(1000); assertEquals("not asked again on return", 1, web.requests.size)
+      web.route = { FakeHttp.Res(503, "") }; store.done(0); c.pause().stop(); later(100); assertEquals("nothing while off screen", 1, web.requests.size); c.restart().resume(); until { web.requests.size == 2 }; later(100)
+      assertEquals("a failed read keeps the events", listOf("New"), st.calendar?.map { it.title })
+      web.route = { ics("Newer") }; later(CalendarFeed.RETRY_MS); until { st.calendar?.map { it.title } == listOf("Newer") }
+      c.get().removeCalendar(); assertNull(st.calendar); later(CalendarFeed.EVERY_MS * 2); assertEquals("nothing after removing it", 3, web.requests.size)
+      c.pause().stop().destroy()
+    }
   }
 
   @Test fun alertsAreCheckedOnlyWhenDue() {
@@ -228,7 +259,7 @@ class RemoteKeysActivityTest {
         fun until(ok: () -> Boolean) { val end = System.currentTimeMillis() + 15_000; while (!ok() && System.currentTimeMillis() < end) { main.idle(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); Thread.sleep(10) }; assertTrue(ok()) }
         fun later(ms: Long) { main.idleFor(java.time.Duration.ofMillis(ms)); repeat(30) { main.idle(); Thread.sleep(10) } }
         until { st.alerts.size == 1 }
-        assertEquals("/alerts/active?point=40.7484,-73.9967", web.requests.single().path)
+        assertEquals("/alerts/active?point=40.75,-74", web.requests.single().path)
         c.pause().stop(); later(1000); c.start().resume(); later(1000); assertEquals("not asked again on return", 1, web.requests.size)
         web.route = { FakeHttp.Res(503, "") }; later(WxAlerts.EVERY_MS); until { web.requests.size >= 2 }
         assertEquals("a failed check keeps the alert", 1, st.alerts.size)
@@ -256,6 +287,36 @@ class RemoteKeysActivityTest {
     a.st.toggleKidsApp("com.netflix.ninja"); press(a, KeyEvent.KEYCODE_STEM_1, 470)
     assertEquals("com.netflix.ninja", shadowOf(a).nextStartedActivity?.component?.packageName)
     assertNull(a.st.unlockKids("1234")); a.systemSettings(); assertNotNull(shadowOf(a).nextStartedActivity)
+  }
+
+  @Test fun buttonTurnsKidsModeOnAndAsksToTurnItOff() {
+    val a = activity(); a.st.bindKey(RemoteKeys.ButtonId("k265"), RemoteKeys.KIDS)
+    press(a, 265); assertFalse("not set up yet", a.st.kidsOn); assertFalse(a.st.kidsPrompt)
+    a.st.toggleKidsApp("com.disney.disneyplus"); a.st.setKidsPin("1234"); a.st.screen = Screen.SETTINGS
+    press(a, 265); assertTrue(a.st.kidsOn); assertEquals(Screen.HOME, a.st.screen); assertFalse(a.st.kidsPrompt)
+    press(a, 265); assertTrue(a.st.kidsOn); assertTrue(a.st.kidsPrompt)
+  }
+
+  @Test fun onlyTheButtonServiceCanTurnKidsModeOn() = service { s ->
+    LauncherState(Prefs(ctx)).bindKey(RemoteKeys.ButtonId("k265"), RemoteKeys.KIDS); s.tap(265)
+    val i = shadowOf(ctx).nextStartedActivity!!; assertEquals(RemoteKeys.KIDS, StreamingButtons.menuOf(i)); assertNull("another app's copy", StreamingButtons.menuOf(i))
+  }
+
+  @Test fun kidsTimeGoesHomeWhenItIsUp() = service { s ->
+    val sp = ctx.getSharedPreferences("launcher", 0); val st = LauncherState(Prefs(ctx)); val w = KidsWatch(s)
+    fun home() = shadowOf(ctx).nextStartedActivity
+    fun wait(sec: Long) = main.idleFor(java.time.Duration.ofSeconds(sec))
+    st.toggleKidsApp("com.disney.disneyplus"); st.setKidsPin("1234"); st.changeKidsLimit(15); w.attach()
+    try {
+      wait(120); assertEquals("off: nothing is counted", 0L, KidsTime.used(sp, java.time.LocalDateTime.now()))
+      st.startKids(); wait(600); val used = KidsTime.used(sp, java.time.LocalDateTime.now()); assertTrue("$used", used in 560_000L..600_000L); assertNull(home())
+      RemoteShortcutService.launcherActive = true; wait(600); assertTrue("time on Home is free", KidsTime.used(sp, java.time.LocalDateTime.now()) <= used + 20_000L)
+      RemoteShortcutService.launcherActive = false; wait(360); assertEquals(ComponentName(ctx, MainActivity::class.java), home()?.component); assertTrue(KidsTime.stopped)
+      RemoteShortcutService.launcherActive = true; while (home() != null) Unit; wait(60); assertNull("Home is left alone", home())
+      RemoteShortcutService.launcherActive = false; wait(5); assertNotNull("an app opened another way closes again", home())
+      val a = activity(); assertTrue(a.st.kidsPrompt); assertFalse(KidsTime.stopped)
+      a.launch(a.st.apps.firstOrNull { it.pkg == "com.disney.disneyplus" } ?: Apps.entry("com.disney.disneyplus", "Disney+", null, null, null, false, true)); assertNull(shadowOf(a).nextStartedActivity)
+    } finally { w.detach(); KidsTime.stopped = false; RemoteShortcutService.launcherActive = false }
   }
 
   @Test fun netflixButtonOpensNetflix() {

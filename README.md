@@ -2,6 +2,15 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.0 (build 27)
+
+- **Calendar card**: your next events on Home, today first. Paste a private calendar link in **Settings → System → Back up, restore & edit from phone → Calendar**. Google calls it the secret address in iCal format; iCloud and Outlook give you one when you publish a calendar. The TV holds up to four, reads them every 30 minutes and keeps two weeks of events. The links stay on the TV: they aren't in backups or Diagnostics. Remove them in **Settings → Home screen → Calendar**.
+- **Kids mode time limit and bedtime**: set both in **Settings → Apps → Kids mode**. Time counts while an app is open. When it's up, the TV goes back to Home and apps ask for the PIN, which can also give 15, 30 or 60 more minutes. A message shows five minutes and one minute before. This needs **Streaming buttons in other apps** to be on.
+- **Kids mode on a remote button**: assign **Kids mode on / off** in **Settings → Remote → Remote key test**. It turns on with one press. Turning it off asks for the PIN.
+- **All apps** starts with a row of recent apps. **Settings → Home screen** turns the row off or puts your most used apps first.
+
+- **Privacy**: Android no longer backs the launcher up to a Google account; use the phone backup instead. Weather services now get your location rounded to about 1 km, and you can remove the location or turn off the daily update check. See [What leaves the TV](#what-leaves-the-tv).
+
 ## 4.9 (build 26)
 
 - **Settings → Apps → Kids mode**: Home shows only the apps you choose. Settings, inputs, app menus and dock editing ask for a 4-digit PIN, and remote buttons open only the chosen apps. To turn it off, open Settings from Home and enter the PIN. It can't block the Google TV system menus, voice search or the TV's own input button. If you forget the PIN, clear the launcher's data in Android settings. Kids mode's app list is in backups; the PIN isn't.
@@ -69,6 +78,21 @@ A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Pla
 - **Ambient screen**: after 5 min idle on the home screen (change in Settings, or start it on demand) a slow Ken Burns
   slideshow with clock and weather. Any button returns (volume still works). Choose uploaded photos, built-in landscapes or both.
 - **Optional system screensaver**: the same ambient screen can replace Google's screensaver (`scripts/ambient-screensaver.sh on`).
+
+## What leaves the TV
+
+There is no account, analytics, ads or crash reporting. The launcher only contacts these services, always over HTTPS. Each one also sees your internet address, as with any request.
+
+| Feature | Service | What it gets | To stop it |
+|---|---|---|---|
+| ZIP lookup | api.zippopotam.us | Your ZIP code, once when you enter it | Settings → Display → Weather location |
+| Weather | api.open-meteo.com | Location rounded to about 1 km | Settings → Display → Weather location → Remove |
+| Severe weather alerts | api.weather.gov | Location rounded to about 1 km | Settings → Display → Severe weather alerts |
+| Verse of the day | rest.api.bible, fums.api.bible | Your API key, and an anonymous report each time a verse is shown, which API.Bible requires | Remove the key |
+| Calendar | The host in your link | The link itself. Events are only read | Remove the calendar |
+| Update check, once a day | api.github.com | Nothing about you or the TV | Settings → System → Check for updates once a day |
+
+Everything else stays on the TV: apps, usage counts, kids mode, notes, photos, calendar events and Diagnostics. Your phone talks to the TV directly over your home network. That page needs the code on the TV and runs only while its screen is open.
 
 ## 1. Install TV Launcher on Hisense Google TV
 

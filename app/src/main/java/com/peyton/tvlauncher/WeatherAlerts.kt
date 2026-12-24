@@ -39,7 +39,7 @@ object WxAlerts {
   const val EVERY_MS = 5 * 60_000L
   const val RETRY_MS = 60_000L
   internal var base = "https://api.weather.gov"   // replaced in tests
-  fun url(p: WeatherPlace) = "$base/alerts/active?point=" + "%.4f,%.4f".format(Locale.US, p.lat, p.lon)
+  fun url(p: WeatherPlace) = "$base/alerts/active?point=" + WeatherApi.coarse(p.lat) + "," + WeatherApi.coarse(p.lon)
 
   /** Null = couldn't be checked (keep what is shown until it ends). */
   fun fetch(p: WeatherPlace): List<WxAlert>? = try {

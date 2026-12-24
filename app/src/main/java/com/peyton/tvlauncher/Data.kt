@@ -182,6 +182,7 @@ class Prefs(ctx: Context) {
     get() = sp.getLong("lastVersionCode", 0L)
     set(v) = sp.edit().putLong("lastVersionCode", v).apply()
   /** Weather location from the ZIP entered in Settings (null until set). Stored as zip|city|state|lat|lon. */
+  val calendar by lazy { CalendarStore(ctx) }
   var weatherPlace: WeatherPlace?
     get() = sp.getString("weatherPlace", null)?.split('|')?.takeIf { it.size == 5 }?.let { f ->
       runCatching { WeatherPlace(f[0], f[1], f[2], f[3].toDouble(), f[4].toDouble()) }.getOrNull() }
@@ -202,8 +203,11 @@ data class Weather(val tempF: Double, val code: Int, val hiF: Double, val loF: D
 enum class Sky { SUN, PARTLY, CLOUD, FOG, RAIN, SNOW, STORM }
 
 object WeatherApi {
+  /** At most two decimals, about 1 km: plenty for a forecast, and no more than a weather service needs to know. */
+  fun coarse(v: Double): String = java.math.BigDecimal(v).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
   /** Open-Meteo (no key). The location comes from the ZIP entered on the TV; timezone=auto picks the local zone. */
-  fun url(p: WeatherPlace) = "https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}" +
+  fun url(p: WeatherPlace) = "https://api.open-meteo.com/v1/forecast?latitude=${coarse(p.lat)}&longitude=${coarse(p.lon)}" +
     "&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min" +
     "&hourly=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit&timezone=auto&forecast_days=4"
 
@@ -400,13 +404,23 @@ class LauncherState(private val prefs: Prefs) {
   fun startKids() {
     if (!kidsHasPin || kidsApps.isEmpty()) return
     goHome(false); kidsOn = true
+    KidsTime.clearExtra(prefs.sp)
     prefs.sp.edit().putBoolean(Kids.ON, true).apply()
   }
+  fun stopKids() { kidsOn = false; kidsPrompt = false; kidsMore = false; prefs.sp.edit().putBoolean(Kids.ON, false).apply() }
+  /** The menu after the PIN when time is up. Only [unlockKids] opens it. */
+  var kidsMore by mutableStateOf(false)
+  fun giveKids(minutes: Int) { KidsTime.extend(prefs.sp, minutes); kidsMore = false }
+  fun kidsStop() = KidsTime.stop(prefs.sp)
+  var kidsLimit by mutableIntStateOf(KidsTime.limit(prefs.sp)); private set
+  fun changeKidsLimit(m: Int) { kidsLimit = m; prefs.sp.edit().putInt(KidsTime.LIMIT, m).apply() }
+  var kidsBed by mutableStateOf(KidsTime.bed(prefs.sp)); private set
+  fun changeKidsBed(b: NightLook) { kidsBed = b; prefs.sp.edit().putInt(KidsTime.BED_START, b.start).putInt(KidsTime.BED_END, b.end).putBoolean(KidsTime.BED, b.on).apply() }
   /** Returns why not, or null when kids mode is off. */
   fun unlockKids(pin: String): String? = when (Kids.check(prefs.sp, pin)) {
     Kids.Check.WRONG -> "That's not the PIN."
     Kids.Check.LOCKED -> "Too many tries. Wait a minute."
-    Kids.Check.OK -> { kidsOn = false; kidsPrompt = false; prefs.sp.edit().putBoolean(Kids.ON, false).apply(); null }
+    Kids.Check.OK -> { if (kidsStop() != null) { kidsPrompt = false; kidsMore = true } else stopKids(); null }
   }
 
   private var screenState by mutableStateOf(Screen.HOME)
@@ -479,6 +493,9 @@ class LauncherState(private val prefs: Prefs) {
   fun changeNight(n: NightLook) { night = n; NightLook.save(prefs, n) }
   /** Night mode's "Set a sleep timer?" menu is open. */
   var sleepOffer by mutableStateOf(false)
+  /** The once-a-day look at GitHub for a new version. "Update launcher" still checks when opened. */
+  var autoCheck by mutableStateOf(prefs.sp.getBoolean("ghAuto", true)); private set
+  fun changeAutoCheck(v: Boolean) { autoCheck = v; prefs.sp.edit().putBoolean("ghAuto", v).apply() }
   var alertsOn by mutableStateOf(prefs.sp.getBoolean("wxAlerts", true))
   fun changeAlertsOn(v: Boolean) { alertsOn = v; clearAlerts(); prefs.sp.edit().putBoolean("wxAlerts", v).apply() }
   /** Severe weather alerts for [place]; may include ended ones, see [WxAlerts.current]. */
@@ -529,7 +546,7 @@ class LauncherState(private val prefs: Prefs) {
    */
   fun goHome(wasInFront: Boolean) {
     ambient = false; dockEdit = null; menuFor = null; inputsOpen = false; moving = null; allApps = false; remotePick = false
-    kidsPrompt = false; kidsNewPin = false; sleepOffer = false
+    kidsPrompt = false; kidsNewPin = false; kidsMore = false; sleepOffer = false
     screen = Screen.HOME
     if (wasInFront) homeTick++
   }
@@ -540,7 +557,30 @@ class LauncherState(private val prefs: Prefs) {
   fun changeCountdown(c: Countdown) { countdown = c; Look.saveCountdown(prefs, c) }
   fun changeNote(t: String) { note = t; prefs.sp.edit().putString("note", t).apply() }
   fun changeEnhance(v: Boolean) { autoEnhance = v; prefs.sp.edit().putBoolean("enhance", v).apply() }
-  fun noteLaunch(pkg: String) { recents = (listOf(pkg) + recents.filter { it != pkg }).take(8); prefs.sp.edit().putString("recents", recents.joinToString(",")).apply() }
+  fun noteLaunch(pkg: String) {
+    recents = (listOf(pkg) + recents.filter { it != pkg }).take(8)
+    launches = Drawer.count(launches, pkg)
+    prefs.sp.edit().putString("recents", recents.joinToString(",")).putString("launches", Drawer.format(launches)).apply()
+    refreshDrawer()
+  }
+  private var launches = Drawer.parse(prefs.sp.getString("launches", null))
+
+  // ---- All apps: order and the recent row. Both follow a copy taken while the panel is closed, so tiles never move on screen.
+  var drawerByUse by mutableStateOf(prefs.sp.getBoolean("drawerByUse", false)); private set
+  var drawerRecents by mutableStateOf(prefs.sp.getBoolean("drawerRecents", true)); private set
+  fun changeDrawer(byUse: Boolean = drawerByUse, recentRow: Boolean = drawerRecents) { drawerByUse = byUse; drawerRecents = recentRow; prefs.sp.edit().putBoolean("drawerByUse", byUse).putBoolean("drawerRecents", recentRow).apply() }
+  private var drawerUse by mutableStateOf(launches)
+  private var drawerLast by mutableStateOf(recents)
+  fun refreshDrawer() { if (!allApps) { drawerUse = launches; drawerLast = recents } }
+  val drawerApps: List<AppEntry> by androidx.compose.runtime.derivedStateOf { if (drawerByUse) visibleApps.sortedByDescending { drawerUse[it.pkg] ?: 0 } else visibleApps }
+  /** Empty when there are too few apps for it to save any steps. */
+  val drawerRecent: List<AppEntry> by androidx.compose.runtime.derivedStateOf {
+    if (!drawerRecents || visibleApps.size <= Drawer.COLUMNS * 2) emptyList()
+    else visibleApps.associateBy { it.pkg }.let { by -> drawerLast.mapNotNull { by[it] }.take(Drawer.COLUMNS) }
+  }
+
+  /** Upcoming events; null = no calendar link. */
+  var calendar by mutableStateOf(prefs.calendar.events())
   fun replaceFavorites(l: List<String>) = updateFavorites(l)
 
   // Cached: only recomputed when apps / hidden / favorites actually change (not on every recomposition).
@@ -606,12 +646,12 @@ class LauncherState(private val prefs: Prefs) {
     ambientSource = n.ambientSource; wallpaperChoice = n.wallpaperChoice; idleMinutes = n.idleMinutes
     use24h = n.use24h; celsius = n.celsius; showWeather = n.showWeather
     layout = n.layout; cards = n.cards; clock = n.clock; countdown = n.countdown; note = n.note; autoEnhance = n.autoEnhance
-    kidsApps = n.kidsApps; night = n.night; alertsOn = n.alertsOn; clearAlerts()
+    kidsApps = n.kidsApps; kidsLimit = n.kidsLimit; kidsBed = n.kidsBed; drawerByUse = n.drawerByUse; drawerRecents = n.drawerRecents; night = n.night; alertsOn = n.alertsOn; autoCheck = n.autoCheck; clearAlerts()
     appKeysOn = n.appKeysOn; appKeys = n.appKeys; doubleKeys = n.doubleKeys; holdKeys = n.holdKeys
   }
 
   /** New location: persist it and drop the old forecast so the cards never show one place's weather under another's name. */
-  fun changePlace(p: WeatherPlace) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null; clearAlerts() }
+  fun changePlace(p: WeatherPlace?) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null; clearAlerts() }
 }
 
 /** A TV input for the Inputs card. */

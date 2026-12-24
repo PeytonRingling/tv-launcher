@@ -270,6 +270,41 @@ class ScreensTest {
   private fun kids() = state().apply { listOf("com.netflix.ninja", "com.disney.disneyplus", "com.google.android.youtube.tv").forEach { toggleKidsApp(it) }; setKidsPin("2468") }
   private val storm = listOf(WxAlert("Tornado Warning", true, 0), WxAlert("Severe Thunderstorm Watch", false, 0))
   @Test fun kidsSetup() = shot41("K1_kids_setup", kids()) { it.screen = Screen.KIDS }
+  @Test fun kidsLimits() = shot41("K6_kids_limits", kids().apply { changeKidsLimit(90); changeKidsBed(kidsBed.copy(on = true)); streamService = true }) { it.screen = Screen.KIDS }
+  @Test fun kidsTimeUp() = shot41("K7_kids_time_up", kids().apply { changeKidsLimit(15); startKids(); KidsTime.add(ctx.getSharedPreferences("launcher", 0), 900_000L) }) { it.kidsPrompt = true }
+  @Test fun kidsMoreTime() = shot41("K8_kids_more_time", kids().apply { startKids() }) { it.kidsMore = true }
+  private fun today(h: Int, m: Int = 0) = java.time.LocalDate.now().atTime(h, m).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+  private val agenda get() = listOf(CalEvent("Library books due", today(0), today(0) + 86_400_000L, true), CalEvent("Soccer practice at the north field", today(23, 57), today(23, 58), false), CalEvent("Movie night", today(23, 58), today(23, 59), false))
+  private fun withCalendar(l: List<CalEvent>?) = state().apply { calendar = l; changeCards(linkedMapOf(HomeCard.CALENDAR to CardSlot.LEFT, HomeCard.INPUTS to CardSlot.RIGHT)) }
+  @Test fun calendarCard() = shot41("C1_calendar", withCalendar(agenda))
+  @Test fun calendarTomorrow() = shot41("C2_calendar_tomorrow", withCalendar(agenda.map { it.copy(start = it.start + 86_400_000L, end = it.end + 86_400_000L) }))
+  @Test fun calendarEmpty() = shot41("C3_calendar_not_set_up", withCalendar(null))
+  @Test fun drawerRecentRow() = shot41("D1_all_apps_recent", state().apply { listOf("com.spotify.tv.android", "com.tubitv", "com.netflix.ninja").forEach { noteLaunch(it) }; changeDrawer(byUse = true) }) { it.allApps = true }
+  /** ▲ closes All apps from the recent row only; from the app list it goes up to that row. */
+  @Test fun drawerUpGoesThroughTheRecentRow() {
+    val st = state().apply { listOf("com.tubitv", "com.netflix.ninja").forEach { noteLaunch(it) } }
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }; settle()
+    st.allApps = true; settle(6)
+    fun tap(code: Int) { for (a in 0..1) rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(a, code))); settle(2) }
+    repeat(3) { tap(20) }; tap(19); tap(19); assertTrue("still open", st.allApps)
+    tap(19); assertTrue("the recent row", st.allApps); tap(23); assertEquals(1, launchCalls)
+    tap(19); assertFalse(st.allApps)
+  }
+  @Test fun settingsMenusGiveTheFocusBack() {
+    val st = state()
+    rule.mainClock.autoAdvance = false
+    rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }; settle()
+    st.screen = Screen.SETTINGS; settle()
+    fun tap(code: Int) { for (a in 0..1) rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(a, code))); settle(1) }
+    fun text(n: androidx.compose.ui.semantics.SemanticsNode): String = n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString("") + n.children.joinToString(" ") { text(it) }
+    fun row() = rule.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes().joinToString { text(it) }
+    var n = 0; while (!row().startsWith("Weather location") && n++ < 40) tap(20)
+    assertTrue(row(), "New York City" in row())
+    tap(23); assertTrue(row(), "Change ZIP code" in row()); tap(20); tap(23); settle(2)
+    assertNull(st.place); assertTrue(row(), row().startsWith("Weather location") && "Set ZIP code" in row())
+    tap(23); assertEquals(Screen.WEATHER_ZIP, st.screen)
+  }
   @Test fun kidsNewPin() = shot41("K2_kids_new_pin", kids()) { it.screen = Screen.KIDS; it.kidsNewPin = true }
   @Test fun kidsHome() = shot41("K3_kids_home", kids().apply { startKids() })
   @Test fun kidsHomeStyled() = shot41("K5_kids_home_styled", kids().apply { changeLayout(HomeLayout.CONSOLE); startKids() })

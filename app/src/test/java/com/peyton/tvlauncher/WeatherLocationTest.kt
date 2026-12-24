@@ -74,7 +74,7 @@ class WeatherLocationTest {
     assertEquals(p, Prefs(ctx).weatherPlace)                       // survives restart
     assertNull(Prefs(ctx).weatherJson)                              // old forecast dropped
     assertEquals(p, LauncherState(Prefs(ctx)).place)
-    assertTrue(WeatherApi.url(p).contains("latitude=40.7484&longitude=-73.9967") && WeatherApi.url(p).contains("timezone=auto"))
+    assertTrue(WeatherApi.url(p).contains("latitude=40.75&longitude=-74&") && WeatherApi.url(p).contains("timezone=auto"))
   }
 
   @Test fun upgradeFromV42IgnoresOldForecastWithoutPlace() {

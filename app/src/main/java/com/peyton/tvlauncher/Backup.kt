@@ -23,8 +23,8 @@ object Backup {
   private const val MAX_SETTINGS = 256 * 1024
   private const val MAX_PHOTO = 60L * 1024 * 1024
   private val STRINGS = listOf("fav", "layout", "cards", "clockStyle", "clockFont", "clockWeight", "cdTitle", "note", "appKeys", "doubleKeys", "holdKeys", "weatherPlace")
-  private val INTS = listOf("idle", "wallpaper", "ambientSource", "cdMonth", "cdDay", "cdYear", "nightStart", "nightEnd", "nightDim")
-  private val FLAGS = listOf("24h", "celsius", "weather", "clockAmbient", "cdYearly", "enhance", "appKeysOn", VerseSeed.NOTICE, "seeded", "night", "nightOffer", "wxAlerts")
+  private val INTS = listOf("idle", "wallpaper", "ambientSource", "cdMonth", "cdDay", "cdYear", "nightStart", "nightEnd", "nightDim", KidsTime.LIMIT, KidsTime.BED_START, KidsTime.BED_END)
+  private val FLAGS = listOf("24h", "celsius", "weather", "clockAmbient", "cdYearly", "enhance", "appKeysOn", VerseSeed.NOTICE, "seeded", "night", "nightOffer", "wxAlerts", KidsTime.BED, "drawerByUse", "drawerRecents", "ghAuto")
   /** Kids mode travels as its app list only: never the PIN, never switched on. */
   private val SETS = listOf("hidden", Kids.APPS)
 

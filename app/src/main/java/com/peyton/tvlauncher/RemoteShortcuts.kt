@@ -96,7 +96,7 @@ internal object StreamingButtons {
     val intent = when (target) {
       RemoteKeys.SLEEP -> { android.widget.Toast.makeText(ctx, SleepTimer.cycle(), android.widget.Toast.LENGTH_LONG).show(); return true }
       RemoteKeys.SETTINGS -> Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      RemoteKeys.ALL_APPS, RemoteKeys.INPUTS -> Intent(ACTION_MENU).setClass(ctx, MainActivity::class.java).putExtra(EXTRA_MENU, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      RemoteKeys.KIDS, RemoteKeys.ALL_APPS, RemoteKeys.INPUTS -> Intent(ACTION_MENU).setClass(ctx, MainActivity::class.java).putExtra(EXTRA_MENU, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).also { kidsAsked = target == RemoteKeys.KIDS }
       else -> Apps.intentFor(ctx, target) ?: return false
     }
     return runCatching { ctx.startActivity(intent) }.isSuccess
@@ -104,7 +104,9 @@ internal object StreamingButtons {
   const val ACTION_MENU = "com.peyton.tvlauncher.MENU"
   const val EXTRA_MENU = "menu"
   /** The menu another part of the launcher asked for; anything else (the activity is exported) is ignored. */
-  fun menuOf(i: Intent?): String? = if (i?.action != ACTION_MENU) null else i.getStringExtra(EXTRA_MENU)?.takeIf { it == RemoteKeys.ALL_APPS || it == RemoteKeys.INPUTS }
+  fun menuOf(i: Intent?): String? = if (i?.action != ACTION_MENU) null else i.getStringExtra(EXTRA_MENU)?.takeIf { it == RemoteKeys.ALL_APPS || it == RemoteKeys.INPUTS || (it == RemoteKeys.KIDS && kidsAsked) }.also { kidsAsked = false }
+  /** Kids mode only answers this process, so no other app can lock the TV. */
+  @Volatile private var kidsAsked = false
 
   /** Is the optional service switched on in Android's Accessibility settings? */
   fun serviceOn(ctx: Context): Boolean {
@@ -122,10 +124,12 @@ class RemoteShortcutService : AccessibilityService() {
 
   private val gestures = ShortcutGestures { StreamingButtons.open(this, it) }
 
-  override fun onServiceConnected() { super.onServiceConnected(); SleepTimer.attach(this) }
+  private var kids: KidsWatch? = null
+
+  override fun onServiceConnected() { super.onServiceConnected(); SleepTimer.attach(this); if (kids == null) kids = KidsWatch(this).also { it.attach() } }
   override fun onUnbind(intent: Intent?): Boolean { stopped(); return super.onUnbind(intent) }
   override fun onDestroy() { stopped(); super.onDestroy() }
-  private fun stopped() { gestures.cancel(); consumed.clear(); SleepTimer.detach(this) }
+  private fun stopped() { gestures.cancel(); consumed.clear(); SleepTimer.detach(this); kids?.detach(); kids = null }
 
   override fun onKeyEvent(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) SleepTimer.onButton()
