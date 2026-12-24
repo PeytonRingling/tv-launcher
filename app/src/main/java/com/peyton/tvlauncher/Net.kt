@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The only way out of the TV. Every request the launcher makes goes through [open], which checks the switches in
- * Settings › Privacy, insists on HTTPS and refuses any server that isn't on the service's list.
+ * Settings › System › Privacy, insists on HTTPS and refuses any server that isn't on the service's list.
  */
 object Net {
   /** [hosts] empty = the host in the user's own link. */
@@ -70,8 +70,8 @@ object Net {
   /** [from]: the page that redirected here. Only a test server on this device may point back at the device. */
   internal fun check(s: Service, url: String, from: URL? = null): URL {
     val p = sp
-    if (p != null && !p.getBoolean(ON, true)) throw Off("Internet use is off in Settings › Privacy.")
-    if (p != null && s.name in p.getStringSet(OFF_LIST, emptySet())!!) throw Off("${s.title} is off in Settings › Privacy.")
+    if (p != null && !p.getBoolean(ON, true)) throw Off("Internet use is off in Settings › System › Privacy.")
+    if (p != null && s.name in p.getStringSet(OFF_LIST, emptySet())!!) throw Off("${s.title} is off in Settings › System › Privacy.")
     val u = URL(url); val host = u.host.lowercase()
     if (host !in LOOPBACK || (from != null && from.host.lowercase() !in LOOPBACK)) {
       if (u.protocol != "https") throw IOException("not https")

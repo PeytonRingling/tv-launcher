@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -291,20 +290,51 @@ class ScreensTest {
     tap(19); assertTrue("the recent row", st.allApps); tap(23); assertEquals(1, launchCalls)
     tap(19); assertFalse(st.allApps)
   }
-  @Test fun settingsMenusGiveTheFocusBack() {
-    val st = state()
+  private fun settings(st: LauncherState, body: () -> Unit) {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }; settle()
-    st.screen = Screen.SETTINGS; settle()
-    fun tap(code: Int) { for (a in 0..1) rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(a, code))); settle(1) }
-    fun text(n: androidx.compose.ui.semantics.SemanticsNode): String = n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString("") + n.children.joinToString(" ") { text(it) }
-    fun row() = rule.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes().joinToString { text(it) }
-    var n = 0; while (!row().startsWith("Weather location") && n++ < 40) tap(20)
-    assertTrue(row(), "New York City" in row())
-    tap(23); assertTrue(row(), "Change ZIP code" in row()); tap(20); tap(23); settle(2)
-    assertNull(st.place); assertTrue(row(), row().startsWith("Weather location") && "Set ZIP code" in row())
-    tap(23); assertEquals(Screen.WEATHER_ZIP, st.screen)
+    st.screen = Screen.SETTINGS; settle(); body()
   }
+  private fun tap(vararg codes: Int) = codes.forEach { c -> for (a in 0..1) rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(a, c))); settle(1) }
+  /** All text of what has the focus. */
+  private fun focused(): String {
+    fun text(n: androidx.compose.ui.semantics.SemanticsNode): String = n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString("") + n.children.joinToString(" ") { text(it) }
+    return rule.onAllNodes(androidx.compose.ui.test.isFocused(), useUnmergedTree = true).fetchSemanticsNodes().joinToString { text(it) }.trim()
+  }
+  private fun on(row: String) = assertTrue("expected $row, was ${focused()}", focused().startsWith(row))
+  private fun shotNow(name: String) = rule.onRoot().captureRoboImage("../screens/v54/$name.png")
+
+  @Test fun settingsMenusGiveTheFocusBack() { val st = state(); settings(st) {
+    on("Home screen"); tap(20, 20); on("Display"); tap(22); on("Weather location"); assertTrue("New York City" in focused())
+    tap(23); assertTrue(focused(), "Change ZIP code" in focused()); tap(20, 23); settle(2)
+    assertNull(st.place); on("Weather location"); assertTrue("Set ZIP code" in focused())
+    tap(23); assertEquals(Screen.WEATHER_ZIP, st.screen)
+  } }
+  /** Sections and rows never mix: Up, Down stay inside one of them; Left and BACK go to the open section. */
+  @Test fun settingsFocus() { val st = state(); settings(st) {
+    tap(19); on("Home screen"); tap(20, 20, 20, 20, 20); on("Apps"); tap(22); on("Kids mode")
+    tap(20); on("Hidden apps"); tap(20, 20); on("Hidden apps"); tap(19, 19); on("Kids mode"); tap(22); on("Kids mode")
+    tap(21); on("Apps"); tap(20, 20, 20); on("System"); tap(23); on("Update launcher")
+    tap(20); on("Check for updates"); val auto = st.autoCheck; tap(21); assertEquals("Left changes a switch", !auto, st.autoCheck); on("Check for updates"); tap(22); assertEquals(auto, st.autoCheck)
+    tap(4); on("System"); assertEquals(Screen.SETTINGS, st.screen); tap(22); on("Check for updates")
+  } }
+  @Test fun settingsRemembersTheRow() { val st = state(); settings(st) {
+    repeat(7) { tap(20) }; on("System"); tap(22, 20, 20, 20, 20, 20); on("Diagnostics"); tap(23); assertEquals(Screen.HEALTH, st.screen)
+    settle(); st.screen = Screen.SETTINGS; settle(); on("Diagnostics")
+    st.settings.inRows = false; settle(); on("System")   // BACK through the activity
+    st.screen = Screen.HOME; settle(); st.screen = Screen.SETTINGS; settle(); on("Home screen")
+  } }
+  @Test fun settingsRowsThatGoAway() { val st = verseState(webShort, true)
+    val (a, b) = st.apps.map { it.pkg }.take(2); st.hide(a); st.hide(b); settings(st) {
+    repeat(4) { tap(20) }; on("Verse of the day"); tap(22, 20, 20, 20); on("Remove API.Bible key"); tap(23); assertTrue(focused(), "Cached verses" in focused()); tap(20, 23); on("Remove API.Bible key")
+    tap(23, 23); on("Replace API.Bible key"); st.verseKey = false; settle(); on("Add API.Bible key")
+    tap(21, 20); on("Apps"); tap(22, 20); on("Unhide"); shotNow("S5_apps"); tap(23); assertEquals(1, st.hidden.size); on("Unhide"); tap(23); assertTrue(st.hidden.isEmpty()); on("Kids mode")
+  } }
+  @Test fun settingsSections() { val st = verseState(webShort, true).apply { changeNight(night.copy(on = true)); gh = GhUi(GhPhase.AVAILABLE, "", ghRel) }; settings(st) {
+    shotNow("S0_home")
+    SettingsTab.values().drop(1).forEach { t -> tap(20); on(t.title); if (t == SettingsTab.NIGHT) { tap(22, 20) }; shotNow("S${t.ordinal}_${t.name.lowercase()}"); if (t == SettingsTab.NIGHT) tap(4) }
+    tap(22, 20, 20); shotNow("S8_system_rows")
+  } }
   @Test fun privacyScreen() = shot41("P1_privacy", state()) { Net.forget(); it.toggleService(Net.Service.CALENDAR); it.screen = Screen.PRIVACY }
   @Test fun privacyOffline() = shot41("P2_privacy_off", state().apply { changeNet(false) }) { it.screen = Screen.PRIVACY }
   @Test fun privacyOfflineHome() = shot41("P3_home_offline", state().apply { changeNet(false) })
@@ -597,7 +627,7 @@ class ScreensTest {
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
     st.screen = Screen.SETTINGS
     advance(1500); Thread.sleep(300)
-    rule.onAllNodesWithText("Weather location")[0].performScrollTo()
+    st.settings.open(SettingsTab.DISPLAY)
     advance(1500)
     rule.onRoot().captureRoboImage("../screens/updater/Z6_settings_weather_location.png")
   }
@@ -650,7 +680,7 @@ class ScreensTest {
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
     st.screen = Screen.SETTINGS
     advance(1500); Thread.sleep(300)
-    rule.onAllNodesWithText("Remove API.Bible key")[0].performScrollTo()
+    st.settings.open(SettingsTab.VERSE)
     advance(1500)
     rule.onRoot().captureRoboImage("../screens/verse/V9_settings_verse_section.png")
   }
@@ -1033,7 +1063,7 @@ class ScreensTest {
     rule.mainClock.autoAdvance = false
     rule.setContent { Box(Modifier.fillMaxSize()) { LauncherRoot(st, actions) } }
     st.screen = Screen.SETTINGS; settle(3)
-    rule.onAllNodesWithText("Remote key test")[0].performScrollTo(); settle(2)
+    st.settings.open(SettingsTab.REMOTE); settle(2)
     rule.onRoot().captureRoboImage("../screens/remote/R3_settings_remote_section.png")
   }
 

@@ -36,10 +36,10 @@ import java.time.temporal.IsoFields
 import java.util.Locale
 
 private val CardDark = Color(0xFF101115)
-const val NO_ZIP = "Set your ZIP code in Settings › Weather location to see the forecast."
+const val NO_ZIP = "Set your ZIP code in Settings › Display to see the forecast."
 const val NO_VERSE_KEY = "Add your API.Bible key in Settings."
 /** Why there is no forecast yet. */
-fun waiting(st: LauncherState) = if (st.online(Net.Service.WEATHER)) "Waiting for the forecast…" else "Turned off in Settings › Privacy."
+fun waiting(st: LauncherState) = if (st.online(Net.Service.WEATHER)) "Waiting for the forecast…" else "Turned off in Settings › System › Privacy."
 private val CardShape = RoundedCornerShape(24.dp)
 
 /** Cards beside the clock all get this one size, whatever the card type or content, so the left and right cards match. */

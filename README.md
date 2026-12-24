@@ -2,6 +2,14 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 5.4 (build 31)
+
+- **Settings has sections**: Home screen, Ambient screen, Display, Night mode, Verse of the day, Apps, Remote and System are listed on the left, with their rows on the right. Before, it was one list of about 50 rows.
+- Press Right or OK to go into a section, and Back to return to the list. Left also goes back, except on rows where Left and Right change the value.
+- Settings remembers your place: closing Home cards, Diagnostics or any other screen returns to the row you opened it from.
+- A green dot next to System shows when an update is available.
+- Updating from 4.7 or earlier? This version also includes everything listed under 4.8 to 5.3 in the README.
+
 ## 5.3 (build 30)
 
 - **Plain Home**: if TV Launcher closes unexpectedly and does so again within a minute of restarting, it opens a simple list of your apps, with Update launcher, Diagnostics and settings on top. Nothing you set up is changed. **Open my normal Home** goes back, and so does installing an update.
@@ -90,7 +98,7 @@ A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Pla
 - Daily photos and wallpapers follow the TV calendar. Deleting photos clears the daily preview.
 
 ## What's in it
-- **Home**: big clock + date, live weather (Open-Meteo, no account/key; location from a ZIP code entered in Settings › Weather location), a **Favorites** row and an
+- **Home**: big clock + date, live weather (Open-Meteo, no account/key; location from a ZIP code entered in Settings › Display › Weather location), a **Favorites** row and an
   **All apps** grid with each app's TV banner (or icon). Frosted-glass background made from your ambient photos.
   Smooth scale-and-glow focus animation. No ads, no "recommended for you" rows.
 - **Hold OK** (or press the Menu button) on any app → Open · Add/Remove Favorite · **Move** (◀ ▶ to reorder, OK to finish)
@@ -220,7 +228,7 @@ Open **Settings → Ambient screen → Add photos from phone**. Connect your pho
 Under **Ambient photos**, choose **My photos**, **Built-in** or **Both**. Use **Manage my photos** to remove uploads. TV Launcher keeps photos in its private storage and does not scan shared folders on the TV.
 
 ## 5. Verse of the day (NIV via API.Bible, optional)
-The **Verse of the day** home card (Settings › Home cards, or Settings › Verse of the day › Show on home) shows one short verse a
+The **Verse of the day** home card (Settings › Home screen › Home cards, or Settings › Verse of the day › Show on home) shows one short verse a
 day from the NIV, fetched from [API.Bible](https://api.bible) with your own free key. No Scripture text is in this app or repo;
 only a list of 366 references (`VerseRefs.kt`).
 1. Sign up at **api.bible**, create an app, choose the free **Starter** plan (non-commercial), and add **New International
