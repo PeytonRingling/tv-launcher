@@ -227,7 +227,7 @@ fun Modifier.styleItem(env: HomeEnv, items: List<StyleItem>, i: Int, drv: FocusD
       }
       true
     }
-    .dpadClick({ fx.activate(env, items, i) }, item.app?.let { a -> { env.st.menuFor = a } })
+    .dpadClick({ fx.activate(env, items, i) }, item.app?.let { a -> { env.st.menuFor = a } }, item.label)
     .focusProperties { canFocus = env.interactive }
     .focusable()
 }

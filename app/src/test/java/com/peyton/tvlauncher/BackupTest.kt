@@ -40,7 +40,8 @@ class BackupTest {
   private fun backup() = ByteArrayOutputStream().also { Backup.write(ctx, sp, it) }.toByteArray()
 
   @Test fun roundTripRestoresSettingsAndPhotosWithoutSecrets() {
-    configured(); val before = Backup.settings(sp).toString()
+    configured().apply { setKidsPin("1357"); toggleKidsApp("k.app"); startKids(); changeNight(NightLook(true, 1290, 420, 2, true)); changeAlertsOn(false) }; val before = Backup.settings(sp).toString()
+    assertFalse(before.contains("kidsPin")); assertFalse(before.contains("kidsOn"))
     val photo = addPhoto("fjord"); val bytes = photo.readBytes(); val zip = backup()
     val z = ZipInputStream(ByteArrayInputStream(zip)); z.nextEntry; val text = z.readBytes().decodeToString()
     assertFalse(text.contains(key)); assertFalse(text.contains("private.app")); assertFalse(text.contains("ghLastCheck"))
@@ -55,6 +56,7 @@ class BackupTest {
     assertEquals(listOf("a.one", "b.two"), st.favorites.toList()); assertEquals("Pizza — Friday", st.note)
     assertEquals(Countdown("Trip", 3, 4, 2031, false), st.countdown); assertEquals(15, st.idleMinutes); assertTrue(st.use24h)
     assertEquals(RemoteKeys.SLEEP, st.holdKeys[RemoteKeys.ButtonId("k265")]); assertEquals(CardSlot.LEFT, st.cards[HomeCard.SLEEP])
+    assertEquals(NightLook(true, 1290, 420, 2, true), st.night); assertFalse(st.alertsOn); assertEquals(setOf("k.app"), st.kidsApps); assertFalse(st.kidsOn); assertFalse(st.kidsHasPin)
     val back = MyPhotos.list(ctx).single(); assertEquals(photo.name, File(back.file!!).name); assertArrayEquals(bytes, File(back.file!!).readBytes())
     // Restoring again adds nothing.
     assertEquals(1, Backup.read(ctx, ByteArrayInputStream(zip), { Backup.apply(sp, it) }, {}).photos); assertEquals(1, MyPhotos.list(ctx).size)
@@ -88,6 +90,13 @@ class BackupTest {
     assertNull(send()); assertEquals("Hi there", st.note); assertEquals(Countdown("Party", 5, 6, 2032, false), st.countdown)
     // Not installed, so the phone never saw them: they stay.
     assertEquals(listOf("b.two", "a.one"), st.favorites.toList())
+    // Look options: every listed choice is accepted, anything else changes nothing.
+    val opts = PhoneOptions.list(st)
+    assertTrue(opts.all { o -> o.choices.any { it.first == o.value } })
+    opts.forEach { o -> o.choices.forEach { c -> assertNull(send("options" to mapOf(o.key to c.first))); assertEquals(o.key, c.first, PhoneOptions.list(st).first { it.key == o.key }.value) } }
+    assertNull(send("options" to mapOf("layout" to "GLASS", "card.SLEEP" to "RIGHT", "night" to "true", "later" to "x")))
+    assertNotNull(send("note" to "No", "options" to mapOf("layout" to "SIDE_RAIL", "idle" to "7"))); assertEquals(HomeLayout.GLASS, st.layout); assertEquals("Hi there", st.note)
+    assertEquals(CardSlot.RIGHT, st.cards[HomeCard.SLEEP]); assertTrue(LauncherState(Prefs(ctx)).night.on)
     st.changeCountdown(Countdown("Leap", 2, 29)); assertNull(send("date" to st.countdown.next(LocalDate.now()).toString(), "yearly" to true)); assertEquals(29, st.countdown.day)
     assertNull(send("date" to "")); assertFalse(st.countdown.isSet)
   }

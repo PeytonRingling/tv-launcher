@@ -90,6 +90,9 @@ internal object StreamingButtons {
 
   /** Opens an app, Android settings, or the launcher's own All apps / inputs menu. */
   fun open(ctx: Context, target: String): Boolean {
+    if (!Kids.allows(ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE), target)) {
+      android.widget.Toast.makeText(ctx, "Kids mode is on", android.widget.Toast.LENGTH_SHORT).show(); return true
+    }
     val intent = when (target) {
       RemoteKeys.SLEEP -> { android.widget.Toast.makeText(ctx, SleepTimer.cycle(), android.widget.Toast.LENGTH_LONG).show(); return true }
       RemoteKeys.SETTINGS -> Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

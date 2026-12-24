@@ -73,6 +73,7 @@ interface Actions : AmbientSource {
   fun stopPhoneServer() {}
   /** Off → 30 → 60 → 90 minutes → off. */
   fun sleepTimer() {}
+  fun startSleep(minutes: Int) {}
   /** Forgets the key and deletes every cached verse. */
   fun removeVerseKey() {}
   /** FUMS report for a verse that is on screen (deduplicated per foreground session). */
@@ -84,7 +85,7 @@ interface Actions : AmbientSource {
 }
 
 @Composable
-fun LauncherRoot(st: LauncherState, actions: Actions) {
+fun LauncherRoot(st: LauncherState, actions: Actions) = androidx.compose.runtime.CompositionLocalProvider(LocalScreenReader provides st.screenReader) {
   Box(Modifier.fillMaxSize().background(Color.Black)) {
     when (st.screen) {
       Screen.HOME -> HomeV2(st, actions)
@@ -100,14 +101,22 @@ fun LauncherRoot(st: LauncherState, actions: Actions) {
       Screen.HEALTH -> HealthScreen(st)
       Screen.PHONE_SETTINGS -> PhoneSettingsScreen(st, actions)
       Screen.REMOTE_KEYS -> RemoteKeysScreen(st)
+      Screen.KIDS -> KidsScreen(st)
     }
+    if (st.sleepOffer) SleepOffer(st, actions)
+    if (st.kidsPrompt) KidsPrompt(st)
     val a by animateFloatAsState(if (st.ambient) 1f else 0f, tween(if (st.ambient) 1600 else 350), label = "amb")
     if (st.ambient || a > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha; alpha = a }) {
       AmbientScreen(remember(st.ambientSource, st.myPhotos, st.wallpapers) { Photos.forAmbient(st.ambientSource, st.myPhotos, st.wallpapers) }, actions,
         if (st.showWeather) st.weather else null, st.use24h, st.celsius, st.clock.takeIf { it.inAmbient }, st.autoEnhance, st.place?.label ?: "")
     }
+    if (st.alerts.isNotEmpty()) AlertBanner(st.alerts, st.use24h, st.ambient || (st.screen == Screen.HOME && !st.allApps && st.dockEdit == null), Modifier.align(Alignment.TopCenter))
+    // Codes have to stay bright enough to scan.
+    if (st.ambient || st.screen !in QR_SCREENS) NightDim(st.night)
   }
 }
+
+private val QR_SCREENS = setOf(Screen.PHONE_UPLOAD, Screen.UPDATE, Screen.VERSE_KEY, Screen.PHONE_SETTINGS)
 
 // ================================================================= SETTINGS
 
@@ -168,6 +177,22 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
         SettingRow("Clock", if (st.use24h) "24-hour" else "12-hour", { st.set24h(!st.use24h) }, { st.set24h(!st.use24h) }, { st.set24h(!st.use24h) })
         SettingRow("Weather in ambient", if (st.showWeather) "On" else "Off", { st.changeShowWeather(!st.showWeather) }, { st.changeShowWeather(!st.showWeather) }, { st.changeShowWeather(!st.showWeather) })
         SettingRow("Temperature", if (st.celsius) "°C" else "°F", { st.changeCelsius(!st.celsius) }, { st.changeCelsius(!st.celsius) }, { st.changeCelsius(!st.celsius) })
+        val flipAlerts = { st.changeAlertsOn(!st.alertsOn) }
+        SettingRow("Severe weather alerts", if (!st.alertsOn) "Off" else if (st.place == null) "On · needs a ZIP code" else "On", flipAlerts, flipAlerts, flipAlerts)
+        Section("Night mode")
+        val nt = st.night
+        val flipNight = { st.changeNight(nt.copy(on = !nt.on)) }
+        SettingRow("Dim at night", if (nt.on) "On" else "Off", flipNight, flipNight, flipNight)
+        if (nt.on) {
+          fun start(d: Int) = st.changeNight(nt.copy(start = NightLook.shift(nt.start, d)))
+          fun end(d: Int) = st.changeNight(nt.copy(end = NightLook.shift(nt.end, d)))
+          fun dim(d: Int) = st.changeNight(nt.copy(dim = (nt.dim + d + NightLook.LEVELS.size) % NightLook.LEVELS.size))
+          val offer = { st.changeNight(nt.copy(offerSleep = !nt.offerSleep)) }
+          SettingRow("Starts", NightLook.label(nt.start, st.use24h), { start(1) }, { start(-1) }, { start(1) })
+          SettingRow("Ends", NightLook.label(nt.end, st.use24h), { end(1) }, { end(-1) }, { end(1) })
+          SettingRow("Dimming", NightLook.LEVELS[nt.dim.coerceIn(NightLook.LEVELS.indices)].first, { dim(1) }, { dim(-1) }, { dim(1) })
+          SettingRow("Offer the sleep timer once a night", if (!nt.offerSleep) "Off" else if (st.streamService) "On" else "On · needs streaming buttons", offer, offer, offer)
+        }
         Section("Verse of the day")
         val verseSlot = st.cards[HomeCard.VERSE] ?: CardSlot.OFF
         fun cycleVerse(d: Int) { val sl = CardSlot.values(); val m = LinkedHashMap(st.cards); m[HomeCard.VERSE] = sl[(sl.indexOf(verseSlot) + d + sl.size) % sl.size]; st.changeCards(m) }
@@ -189,6 +214,7 @@ fun SettingsScreen(st: LauncherState, actions: Actions) {
           else -> (st.verseStatus ?: VerseStatus.LOADING).message
         }, 13.sp, Modifier.padding(start = 20.dp, top = 6.dp), color = if (st.verseStatus != null && st.verse == null) Color(0xFFFFB4A8) else Ink.copy(alpha = 0.62f), maxLines = 2)
         Section("Apps")
+        SettingRow("Kids mode", if (st.kidsHasPin) "${st.kidsApps.size} apps" else "Set up", { st.screen = Screen.KIDS })
         val hidden = st.apps.filter { it.pkg in st.hidden }
         if (hidden.isEmpty()) SettingRow("Hidden apps", "None", {})
         else hidden.forEach { app -> SettingRow("Unhide ${app.label}", "Hidden", { st.unhide(app.pkg) }) }
@@ -366,7 +392,7 @@ private fun PhotoThumb(p: Photo, actions: Actions, fr: FocusRequester?, onClick:
       .graphicsLayer { val sc = 1f + 0.08f * k.value; scaleX = sc; scaleY = sc }
       .then(if (fr != null) Modifier.focusRequester(fr) else Modifier)
       .onFocusChanged { focused = it.isFocused }
-      .dpadClick(onClick)
+      .dpadClick(onClick, label = "Photo")
       .focusable()
       .clip(RoundedCornerShape(14.dp))
       .background(Color(0x22FFFFFF))
@@ -491,7 +517,7 @@ fun ZipScreen(st: LauncherState, actions: Actions) {
       T("Now: " + (st.place?.fullLabel ?: "not set"), 15.sp, color = Ink.copy(alpha = 0.75f))
       Spacer(Modifier.height(40.dp))
       Row(
-        Modifier.focusRequester(fr).focusable()
+        Modifier.focusRequester(fr).spoken("ZIP code. Digit ${entry.pos + 1} of 5, ${entry.digits[entry.pos]}. ${st.zipStatus ?: ""}${if (tick < 0) " " else ""}", live = true).focusable()
           .onPreviewKeyEvent { e ->
             val n = e.nativeKeyEvent
             if (n.keyCode == android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
@@ -515,14 +541,14 @@ fun ZipScreen(st: LauncherState, actions: Actions) {
         else -> "▲ ▼ change a digit  ·  ◀ ▶ move  ·  number keys type  ·  OK saves  ·  BACK cancels"
       }, 15.sp, color = if (err != null) Color(0xFFFFB4A8) else Ink.copy(alpha = 0.72f), weight = FontWeight.Medium, maxLines = 2)
       Spacer(Modifier.height(10.dp))
-      T("US ZIP codes only. The ZIP is looked up once (Zippopotam.us) and stored only on this TV; the forecast is from Open-Meteo.",
+      T("US ZIP codes only. The ZIP is looked up once (Zippopotam.us) and stored only on this TV; the forecast is from Open-Meteo and severe weather alerts from the National Weather Service.",
         12.5.sp, color = Ink.copy(alpha = 0.55f), maxLines = 2)
     }
   }
 }
 
 @Composable
-private fun ZipDigit(d: Int, selected: Boolean) {
+internal fun ZipDigit(d: Int, selected: Boolean, text: String? = null) {
   val k by animateFloatAsState(if (selected) 1f else 0f, tween(160), label = "zd")
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     T("▲", 14.sp, Modifier.graphicsLayer { alpha = k }, color = Ink.copy(alpha = 0.8f))
@@ -537,7 +563,7 @@ private fun ZipDigit(d: Int, selected: Boolean) {
         (androidx.compose.animation.slideInVertically(tween(150)) { h -> if (up) h / 3 else -h / 3 } + androidx.compose.animation.fadeIn(tween(150))) togetherWith
           (androidx.compose.animation.slideOutVertically(tween(150)) { h -> if (up) -h / 3 else h / 3 } + androidx.compose.animation.fadeOut(tween(110)))
       }, label = "digit") { v ->
-        T("$v", 56.sp, weight = FontWeight.Light, color = lerpColor(Ink, Color(0xFF0B0D14), k))
+        T(text ?: "$v", 56.sp, weight = FontWeight.Light, color = lerpColor(Ink, Color(0xFF0B0D14), k))
       }
     }
     T("▼", 14.sp, Modifier.graphicsLayer { alpha = k }, color = Ink.copy(alpha = 0.8f))

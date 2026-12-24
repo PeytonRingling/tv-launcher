@@ -17,6 +17,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -67,6 +68,12 @@ class AmbientDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
       } }
       val look = remember { Look.clock(prefs) }
       AmbientScreen(photos, src, weather, prefs.use24h, prefs.celsius, look.takeIf { it.inAmbient }, prefs.sp.getBoolean("enhance", false), place?.label ?: "")
+      if (place != null && prefs.sp.getBoolean("wxAlerts", true)) {
+        var alerts by remember { mutableStateOf(emptyList<WxAlert>()) }
+        LaunchedEffect(place) { while (true) { withContext(Dispatchers.IO) { WxAlerts.fetch(place) }?.let { alerts = it }; delay(WxAlerts.EVERY_MS) } }
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), androidx.compose.ui.Alignment.TopCenter) { AlertBanner(alerts, prefs.use24h, true) }
+      }
+      NightDim(remember { NightLook.load(prefs) })
     }
     setContentView(view)
     registry.handleLifecycleEvent(Lifecycle.Event.ON_START)

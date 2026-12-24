@@ -33,6 +33,11 @@ object LauncherHealth {
     installed = true
   }
 
+  /** Everything on the Diagnostics screen as text, for the phone page. */
+  fun report(ctx: Context, st: LauncherState): String = (listOf("TV Launcher" to st.versionLabel, "Android" to "${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}",
+    "Activity creation to first draw" to (st.drawMs?.let { "$it ms" } ?: "-"), "Process start to first draw" to (st.processMs?.let { "$it ms" } ?: "already running"),
+    "App list refresh" to (st.refreshMs?.let { "$it ms, ${st.apps.size} apps" } ?: "-"), "Home layout" to st.layout.title) + FrameStats.read() + read(ctx)).joinToString("\n") { "${it.first}: ${it.second}" }
+
   fun read(ctx: Context): List<Pair<String, String>> {
     val info = ActivityManager.MemoryInfo()
     ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
@@ -70,7 +75,7 @@ fun HealthScreen(st: LauncherState) {
     delay(50)
     tryFocus(first)
     while (true) {
-      rows = withContext(Dispatchers.IO) { LauncherHealth.read(ctx) }
+      rows = withContext(Dispatchers.IO) { FrameStats.read() + LauncherHealth.read(ctx) }
       delay(5000)
     }
   }
@@ -80,8 +85,12 @@ fun HealthScreen(st: LauncherState) {
       T("Diagnostics", 36.sp)
       SettingRow("TV Launcher", st.versionLabel, { st.screen = Screen.SETTINGS }, fr = first)
       SettingRow("Activity creation to first draw", st.drawMs?.let { "$it ms" } ?: "Measuring", {})
+      SettingRow("Process start to first draw", st.processMs?.let { "$it ms" } ?: "Already running", {})
       SettingRow("App list refresh", st.refreshMs?.let { "$it ms · ${st.apps.size} apps" } ?: "Loading", {})
       rows.forEach { (label, value) -> SettingRow(label, value, {}) }
+      SettingRow("Restart smoothness count", "Since the launcher started", { FrameStats.clear(); rows = rows.filterNot { it.first.startsWith("Smoothness") } })
+      T("Late frames are ones that missed the screen's refresh. Move around Home and All apps first, then compare screens here. Copy this page from your phone with Settings › System › Back up, restore & edit from phone.",
+        12.5.sp, Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp), color = Ink.copy(alpha = 0.6f), maxLines = 3)
       SettingRow("Clear crash record", "Stored on this TV", {
         ctx.getSharedPreferences("health", Context.MODE_PRIVATE).edit().clear().apply()
         rows = rows.map { if (it.first == "Last crash") it.first to "None recorded" else it }

@@ -124,7 +124,7 @@ private fun HomeContent(st: LauncherState, actions: Actions, wall: ImageBitmap?,
   val pre = prefixOf(layout)
   val firstKey = favs.firstOrNull()?.let { "$pre:${it.pkg}" } ?: "$pre:all"
   val lastMove = remember { LongArray(1) }
-  val overlay = st.menuFor != null || st.inputsOpen || st.allApps || st.dockEdit != null
+  val overlay = st.kidsPrompt || st.sleepOffer || st.menuFor != null || st.inputsOpen || st.allApps || st.dockEdit != null
   val bg = !overlay
 
   // Minimal layout: dock slides in on any key, hides after 6 s without input.
@@ -304,7 +304,7 @@ private fun GlassLayout(env: HomeEnv) {
       CardStack(right, st, env.actions, env.interactive, SideCardWidth, Modifier.align(Alignment.TopEnd).padding(end = 46.dp, top = 44.dp), height = cardH)
     }
     Dock(env, Modifier.align(Alignment.BottomCenter).padding(bottom = 42.dp))
-    if (st.dockEdit == null) T(if (st.moving != null) "‹  ›  Move   ·   OK when done" else "↓  All apps   ·   Hold OK for options", 12.sp,
+    if (st.dockEdit == null) T(if (st.moving != null) "‹  ›  Move   ·   OK when done" else if (st.kidsOn) "↓  All apps" else "↓  All apps   ·   Hold OK for options", 12.sp,
       Modifier.align(Alignment.BottomCenter).padding(bottom = 13.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.86f), spacing = 0.5.sp, shadow = TextShadow)
   }
 }
@@ -329,7 +329,7 @@ private fun CinematicLayout(env: HomeEnv) {
     }
     Column(Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 26.dp)) {
       FocusLabel(label)
-      T("Hold OK for options   ·   ↓  All apps", 12.5.sp, Modifier.padding(top = 2.dp, bottom = 14.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.8f), spacing = 0.4.sp, shadow = TextShadow)
+      T(if (st.kidsOn) "↓  All apps" else "Hold OK for options   ·   ↓  All apps", 12.5.sp, Modifier.padding(top = 2.dp, bottom = 14.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.8f), spacing = 0.4.sp, shadow = TextShadow)
       TileRow(env) { label = it }
     }
   }
@@ -381,7 +381,7 @@ private fun AllAppsTile(width: Dp, fr: FocusRequester, canFocus: Boolean, onFocu
   LaunchedEffect(f) { k.animateTo(if (f) 1f else 0f, FocusSpring) }
   Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
     Box(Modifier.size(width, width * 9f / 16f).graphicsLayer { val s = 1f + 0.10f * k.value; scaleX = s; scaleY = s }
-      .focusRequester(fr).onFocusChanged { f = it.isFocused; if (it.isFocused) onFocused() }.dpadClick(onClick).focusProperties { this.canFocus = canFocus }.focusable()
+      .focusRequester(fr).onFocusChanged { f = it.isFocused; if (it.isFocused) onFocused() }.dpadClick(onClick, label = "All apps").focusProperties { this.canFocus = canFocus }.focusable()
       .frosted(RoundedCornerShape(width * 0.085f), minDark = 0.35f, maxDark = 0.6f)
       .drawWithContent { drawContent(); drawRoundRect(Color.White, alpha = (0.12f + 0.78f * k.value).coerceIn(0f, 1f), style = Stroke(1.5.dp.toPx()), cornerRadius = CornerRadius(size.width * 0.085f)) },
       Alignment.Center) {
@@ -418,7 +418,7 @@ private fun SideRailLayout(env: HomeEnv) {
         Spacer(Modifier.width(10.dp))
         T("${st.visibleApps.size}", 15.sp, Modifier.padding(bottom = 3.dp), weight = FontWeight.Medium, color = Ink.copy(alpha = 0.7f), shadow = TextShadow)
         Spacer(Modifier.weight(1f))
-        T("Hold OK for options", 11.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.8f), shadow = TextShadow)
+        if (!st.kidsOn) T("Hold OK for options", 11.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.8f), shadow = TextShadow)
       }
       LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 30.dp, start = 4.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -501,7 +501,8 @@ private fun Dock(env: HomeEnv, modifier: Modifier) {
   val canFocus = env.interactive && st.dockEdit == null
   val prefix = "dock"
   val cfg = LocalConfiguration.current
-  val contentW = pad * 2 + icon * (n + 2) + gap * (n + 2) + sep
+  val extra = if (st.kidsOn) 1 else 2   // All apps, Edit dock
+  val contentW = pad * 2 + icon * (n + extra) + gap * (n + extra) + sep
   val maxW = cfg.screenWidthDp.dp - 120.dp
   val scrolls = contentW > maxW
   val visW = if (scrolls) maxW else contentW
@@ -537,7 +538,7 @@ private fun Dock(env: HomeEnv, modifier: Modifier) {
             for (i in 0..2) for (j in 0..2) drawCircle(Color.White, dd * 0.26f, Offset(dd * (i + 0.5f), dd * (j + 0.5f)))
           }
         }
-        DockIcon("Edit dock", icon, env.req("$prefix:edit"), Color(0xFFBFD0FF), false, canFocus,
+        if (!st.kidsOn) DockIcon("Edit dock", icon, env.req("$prefix:edit"), Color(0xFFBFD0FF), false, canFocus,
           onFocused = { env.onAppFocus("$prefix:edit"); focusIdx.intValue = n + 1 }, onClick = { enterDockEdit(st) }, onLong = null, onDown = { st.allApps = true }) {
           Box(Modifier.fillMaxSize().background(Color(0x22FFFFFF)))
           Image(rememberVectorPainter(Icons.Filled.Edit), null, Modifier.fillMaxSize(0.4f).align(Alignment.Center), colorFilter = ColorFilter.tint(Color.White))
@@ -602,7 +603,7 @@ private fun DockIcon(
         .then(keys)
         .focusRequester(fr)
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
-        .dpadClick(onClick, onLong)
+        .dpadClick(onClick, onLong, label)
         .focusProperties { this.canFocus = canFocus }
         .focusable()
         .clip(Squircle)
@@ -657,7 +658,7 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
       delay(120); if (lastKey[0] == null) tryFocus(first) // retry once if the dock's focus loss raced us
     } else { delay(220); grid.scrollToItem(0) }
   }
-  LaunchedEffect(st.menuFor) { if (st.menuFor == null && shown) { delay(40); lastKey[0]?.let { tryFocus(req(it)) } } }
+  LaunchedEffect(st.menuFor, st.kidsPrompt) { if (st.menuFor == null && !st.kidsPrompt && shown) { delay(40); lastKey[0]?.let { tryFocus(req(it)) } } }
 
   val d = LocalDensity.current
   val corner = with(d) { 32.dp.toPx() }
@@ -704,7 +705,7 @@ private fun BoxScope.AllAppsPanel(st: LauncherState, actions: Actions, req: (Str
         Spacer(Modifier.width(10.dp))
         T("${apps.size}", 15.sp, Modifier.padding(bottom = 3.dp), weight = FontWeight.Medium, color = Ink.copy(alpha = 0.6f))
         Spacer(Modifier.weight(1f))
-        T("Hold OK for options   ·   ↑ or BACK to close", 11.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.72f), spacing = 0.4.sp)
+        T(if (st.kidsOn) "↑ or BACK to close" else "Hold OK for options   ·   ↑ or BACK to close", 11.5.sp, Modifier.padding(bottom = 4.dp), weight = FontWeight.SemiBold, color = Ink.copy(alpha = 0.72f), spacing = 0.4.sp)
       }
       LazyVerticalGrid(
         columns = GridCells.Fixed(5), state = grid,

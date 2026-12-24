@@ -2,6 +2,15 @@
 
 A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Play Store, updates and Chromecast. Follow the [Hisense setup guide](#1-install-tv-launcher-on-hisense-google-tv) to install it and select Home.
 
+## 4.9 (build 26)
+
+- **Settings → Apps → Kids mode**: Home shows only the apps you choose. Settings, inputs, app menus and dock editing ask for a 4-digit PIN, and remote buttons open only the chosen apps. To turn it off, open Settings from Home and enter the PIN. It can't block the Google TV system menus, voice search or the TV's own input button. If you forget the PIN, clear the launcher's data in Android settings. Kids mode's app list is in backups; the PIN isn't.
+- **Settings → Night mode** dims Home, the ambient screen and the screensaver on a schedule. It can also offer the sleep timer once a night.
+- **Severe weather alerts**: severe and extreme US National Weather Service alerts for your ZIP code show at the top of Home, the ambient screen and the screensaver. Turn them off in **Settings → Display**. The launcher checks every 5 minutes while it is on screen, so don't rely on it as your only warning.
+- **Back up, restore & edit from phone** now also changes the layout, wallpaper, clock, cards, ambient delay and night mode, and shows Diagnostics as text you can copy.
+- **Diagnostics** counts late frames for each screen and shows the time from process start to first draw.
+- Screen readers such as TalkBack now read out buttons, menus and code entry.
+
 ## 4.8 (build 25)
 
 - **Settings → System → Back up, restore & edit from phone**: scan the code to edit the note, countdown and dock on your phone. Download a backup of your settings, buttons and uploaded photos, and restore it on this TV or a new one. Your API.Bible key is never in a backup. The file does hold your ZIP code and photos, so keep it private.

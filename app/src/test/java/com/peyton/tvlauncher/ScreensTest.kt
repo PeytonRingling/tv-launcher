@@ -10,6 +10,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.semantics.getOrNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import androidx.compose.ui.graphics.asAndroidBitmap
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.foundation.background
@@ -257,6 +266,55 @@ class ScreensTest {
     it.changeNote("Dinner at 7 — pizza night!"); it.changeCards(mapOf(HomeCard.NOTE to CardSlot.LEFT, HomeCard.WEATHER to CardSlot.RIGHT)) }
   @Test fun phoneSettings() = shot41("S9_phone_settings", state()) {
     it.phoneUi = PhoneUi("http://192.168.1.42:8765/482913", "482913", "Saved from your phone.", true); it.screen = Screen.PHONE_SETTINGS }
+  private val allDay = NightLook(true, 0, 1439, 1)   // on whatever time the test runs (but for the last minute of the day)
+  private fun kids() = state().apply { listOf("com.netflix.ninja", "com.disney.disneyplus", "com.google.android.youtube.tv").forEach { toggleKidsApp(it) }; setKidsPin("2468") }
+  private val storm = listOf(WxAlert("Tornado Warning", true, 0), WxAlert("Severe Thunderstorm Watch", false, 0))
+  @Test fun kidsSetup() = shot41("K1_kids_setup", kids()) { it.screen = Screen.KIDS }
+  @Test fun kidsNewPin() = shot41("K2_kids_new_pin", kids()) { it.screen = Screen.KIDS; it.kidsNewPin = true }
+  @Test fun kidsHome() = shot41("K3_kids_home", kids().apply { startKids() })
+  @Test fun kidsHomeStyled() = shot41("K5_kids_home_styled", kids().apply { changeLayout(HomeLayout.CONSOLE); startKids() })
+  @Test fun kidsPrompt() = shot41("K4_kids_prompt", kids().apply { startKids() }) { it.screen = Screen.SETTINGS }
+  @Test fun nightHome() = shot41("N1_night_home", state().apply { changeNight(allDay) })
+  @Test fun nightAmbient() = shot41("N3_night_ambient", state().apply { changeNight(allDay); alerts = storm }) { it.ambient = true }
+  @Test fun nightSettings() = shot41("N2_night_offer", state().apply { changeNight(allDay) }) { it.sleepOffer = true }
+  @Test fun alertHome() = shot41("W1_alert_home", state().apply { alerts = storm })
+  @Test fun alertCinematic() = shot41("W2_alert_cinematic", state().apply { alerts = storm; changeLayout(HomeLayout.CINEMATIC) })
+  @Test fun alertAmbient() = shot41("W3_alert_ambient", state().apply { alerts = storm }) { it.ambient = true }
+  @Test fun alertStyled() = shot41("W4_alert_styled", state().apply { alerts = storm; changeLayout(HomeLayout.values().last()) })
+
+  /** Holding OK in kids mode asks for the PIN, a wrong one stays locked, and focus comes back to the app afterwards. */
+  @Test fun kidsPinByRemote() {
+    val st = kids().apply { startKids() }
+    rule.mainClock.autoAdvance = false
+    rule.setContent { LauncherRoot(st, actions) }; settle()
+    st.allApps = true; settle(6)
+    fun key(code: Int, action: Int, repeat: Int = 0) = rule.onRoot().performKeyPress(KeyEvent(android.view.KeyEvent(0, 0, action, code, repeat)))
+    fun tap(code: Int) { key(code, 0); key(code, 1); settle(1) }
+    fun hold() { key(23, 0); key(23, 0, 1); settle(2); key(23, 0, 2); key(23, 1); settle(1) }
+    hold(); assertTrue(st.kidsPrompt); assertNull(st.menuFor)
+    tap(4); settle(2); assertFalse(st.kidsPrompt); assertTrue(st.kidsOn)
+    hold(); assertTrue("focus is back on the app", st.kidsPrompt)
+    listOf(8, 8, 8, 8).forEach(::tap); assertTrue(st.kidsOn && st.kidsPrompt)
+    listOf(9, 11, 13, 15).forEach(::tap); assertFalse(st.kidsOn); assertFalse(st.kidsPrompt)
+    settle(2); hold(); assertNotNull(st.menuFor)
+  }
+
+  @Test fun screenReaderLabelsOnlyWhenOn() {
+    val st = state()
+    rule.mainClock.autoAdvance = false
+    rule.setContent { LauncherRoot(st, actions) }; settle()
+    rule.onAllNodesWithContentDescription("Netflix").assertCountEquals(0)
+    st.screenReader = true; settle()
+    val button = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button)
+    HomeLayout.values().forEach { l ->
+      st.changeLayout(l); settle(5)
+      assertTrue(l.name, rule.onAllNodes(hasContentDescription("Netflix").and(button)).fetchSemanticsNodes().isNotEmpty())
+      val mute = rule.onAllNodes(button).fetchSemanticsNodes().filter { n ->
+        n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription).isNullOrEmpty() && n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).isNullOrEmpty() }
+      assertTrue("${l.name}: ${mute.size} buttons without a name", mute.isEmpty())
+    }
+  }
+
   @Test fun sleepCard() = shot41("C5_sleep_card", state("peaks")) {
     it.changeCards(mapOf(HomeCard.SLEEP to CardSlot.LEFT, HomeCard.WEATHER to CardSlot.RIGHT)) }
   @Test fun clockAnalog() = shot41("C4_clock_analog_space", state("highlands")) {

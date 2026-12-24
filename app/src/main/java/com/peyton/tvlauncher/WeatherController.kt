@@ -33,6 +33,20 @@ internal class WeatherController(private val activity: MainActivity, private val
     }
   }
 
+  /** Severe weather alerts, while the launcher is on screen. */
+  fun startAlerts() = with(activity) {
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        androidx.compose.runtime.snapshotFlow { st.place.takeIf { st.alertsOn } }.collectLatest { p ->
+          while (p != null) {
+            withContext(Dispatchers.IO) { WxAlerts.fetch(p) }?.let { if (st.place == p && st.alertsOn) st.alerts = it }
+            delay(WxAlerts.EVERY_MS)
+          }
+        }
+      }
+    }
+  }
+
   private companion object { const val RETRY_MS = 30_000L }
 
   fun cancel() {

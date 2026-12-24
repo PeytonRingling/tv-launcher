@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
  * alive while another app plays and that Android lets switch the screen off. Main thread only.
  */
 object SleepTimer {
-  private val STEPS = listOf(30, 60, 90)
+  val STEPS = listOf(30, 60, 90)
   private const val WARN_MS = 60_000L
   private val handler = Handler(Looper.getMainLooper())
   private var service: AccessibilityService? = null
@@ -34,16 +34,20 @@ object SleepTimer {
 
   /** Off → 30 → 60 → 90 → off. Returns what to tell the user. */
   fun cycle(): String {
-    if (service == null) return "Turn on Settings › Remote › Streaming buttons in other apps to use the sleep timer."
     val next = if (deadline == 0L) STEPS.first() else STEPS.firstOrNull { it > step } ?: 0
+    if (next == 0) { cancel(); return "Sleep timer off" }
+    return start(next)
+  }
+
+  fun start(minutes: Int): String {
+    if (service == null) return "Turn on Settings › Remote › Streaming buttons in other apps to use the sleep timer."
     cancel()
-    if (next == 0) return "Sleep timer off"
-    step = next
-    val ms = next * 60_000L
+    step = minutes
+    val ms = minutes * 60_000L
     deadline = SystemClock.elapsedRealtime() + ms
     handler.postDelayed(warn, ms - WARN_MS)
     handler.postDelayed(fire, ms)
-    return "The TV turns off in $next minutes"
+    return "The TV turns off in $minutes minutes"
   }
 
   fun cancel() { handler.removeCallbacks(warn); handler.removeCallbacks(fire); deadline = 0L; step = 0; warned = false }

@@ -201,7 +201,7 @@ private fun DateCard(width: Dp) {
 private fun RecentCard(st: LauncherState, actions: Actions, canFocus: Boolean, width: Dp) {
   val apps = if (st.appsLoaded) st.apps else st.dockSnapshot
   val byPkg = remember(apps) { apps.associateBy { it.pkg } }
-  val list = remember(st.recents, byPkg, st.hidden) { st.recents.mapNotNull { byPkg[it] }.filter { it.pkg !in st.hidden }.take(3) }
+  val list = remember(st.recents, byPkg, st.hidden, st.kidsOn) { st.recents.mapNotNull { byPkg[it] }.filter { st.shows(it.pkg) }.take(3) }
   Column(Modifier.cardSize(width).frosted(CardShape).padding(horizontal = 9.dp, vertical = 13.dp)) {
     CardTitle(if (st.usageAccess) "RECENTLY WATCHED" else "RECENT", Modifier.padding(start = 9.dp))
     if (list.isEmpty() && st.appsLoaded) T("Apps you open show up here.", 12.sp, Modifier.padding(start = 9.dp, bottom = 4.dp), color = Ink.copy(alpha = 0.8f), shadow = TextShadow, maxLines = 2)
@@ -217,7 +217,7 @@ private fun PhotoCard(st: LauncherState, actions: Actions, canFocus: Boolean, wi
   val k = animateFloatAsState(if (f) 1f else 0f, tween(160), label = "pc")
   Column(Modifier.cardSize(width)
     .graphicsLayer { val s = 1f + 0.03f * k.value; scaleX = s; scaleY = s }
-    .onFocusChanged { f = it.isFocused }.dpadClick({ actions.startAmbient() }).focusProperties { this.canFocus = canFocus }.focusable()
+    .onFocusChanged { f = it.isFocused }.dpadClick({ actions.startAmbient() }, label = "Photo of the day. Opens the ambient screen").focusProperties { this.canFocus = canFocus }.focusable()
     .frosted(CardShape).padding(8.dp)) {
     Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(17.dp)).background(Color(0x22FFFFFF))) {
       st.photoOfDay?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -268,7 +268,7 @@ private fun ToggleButton(icon: ImageVector, label: String, canFocus: Boolean, on
   val k by animateFloatAsState(if (f) 1f else 0f, tween(150), label = "tb")
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Box(Modifier.size(52.dp).graphicsLayer { val s = 1f + 0.08f * k; scaleX = s; scaleY = s }
-      .onFocusChanged { f = it.isFocused }.dpadClick(onClick).focusProperties { this.canFocus = canFocus }.focusable()
+      .onFocusChanged { f = it.isFocused }.dpadClick(onClick, label = label).focusProperties { this.canFocus = canFocus }.focusable()
       .clip(RoundedCornerShape(17.dp)).background(lerpColor(Color(0x30FFFFFF), Color(0xF2FFFFFF), k)), Alignment.Center) {
       Image(rememberVectorPainter(icon), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(lerpColor(Ink, CardDark, k)))
     }

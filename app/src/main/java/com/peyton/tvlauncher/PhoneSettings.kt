@@ -34,6 +34,42 @@ interface PhoneHooks {
 /** Live info for the "Set up from phone" screen. */
 data class PhoneUi(val url: String? = null, val pin: String = "", val message: String = "Waiting for your phone.", val ok: Boolean = false, val error: String? = null)
 
+/** Look and behaviour settings the phone page can change: each is a plain list of choices. */
+object PhoneOptions {
+  class Option(val key: String, val group: String, val label: String, val value: String, val choices: List<Pair<String, String>>, val set: (String) -> Unit)
+  private fun <E : Enum<E>> of(l: Array<E>, title: (E) -> String) = l.map { it.name to title(it) }
+  private fun flag(key: String, group: String, label: String, v: Boolean, on: String = "On", off: String = "Off", set: (Boolean) -> Unit) =
+    Option(key, group, label, "$v", listOf("true" to on, "false" to off)) { set(it == "true") }
+
+  fun list(st: LauncherState): List<Option> = buildList {
+    add(Option("layout", "Look", "Home layout", st.layout.name, of(HomeLayout.values()) { it.title }) { st.changeLayout(HomeLayout.valueOf(it)) })
+    if (st.wallpapers.isNotEmpty()) add(Option("wallpaper", "Look", "Wallpaper", "${st.wallpaperChoice.takeIf { it in st.wallpapers.indices } ?: -1}",
+      listOf("-1" to "Rotate daily") + st.wallpapers.mapIndexed { i, p -> "$i" to Photos.nameOf(p) }) { st.changeWallpaper(it.toInt()) })
+    add(Option("clockStyle", "Look", "Clock style", st.clock.style.name, of(ClockStyle.values()) { it.title }) { st.changeClock(st.clock.copy(style = ClockStyle.valueOf(it))) })
+    add(Option("clockFont", "Look", "Clock font", st.clock.font.name, of(ClockFont.values()) { it.title }) { st.changeClock(st.clock.copy(font = ClockFont.valueOf(it))) })
+    add(Option("clockWeight", "Look", "Clock weight", st.clock.weight.name, of(ClockWeight.values()) { it.title }) { st.changeClock(st.clock.copy(weight = ClockWeight.valueOf(it))) })
+    add(flag("h24", "Look", "Clock format", st.use24h, "24-hour", "12-hour") { st.set24h(it) })
+    add(flag("celsius", "Look", "Temperature", st.celsius, "°C", "°F") { st.changeCelsius(it) })
+    HomeCard.values().forEach { c -> add(Option("card.${c.name}", "Home cards", c.title, (st.cards[c] ?: CardSlot.OFF).name, of(CardSlot.values()) { it.title }) {
+      st.changeCards(LinkedHashMap(st.cards).apply { put(c, CardSlot.valueOf(it)) }) }) }
+    add(Option("idle", "Ambient and night", "Ambient screen starts after", "${st.idleMinutes}", (listOf(0, 1, 2, 5, 10, 15, 30, 60) + st.idleMinutes).distinct().sorted().map { "$it" to if (it == 0) "Never" else "$it min" }) { st.setIdle(it.toInt()) })
+    add(flag("night", "Ambient and night", "Dim at night", st.night.on) { st.changeNight(st.night.copy(on = it)) })
+    fun times(cur: Int) = ((0 until 1440 step NightLook.STEP) + cur).distinct().sorted().map { "$it" to NightLook.label(it, st.use24h) }
+    add(Option("nightStart", "Ambient and night", "Night starts", "${st.night.start}", times(st.night.start)) { st.changeNight(st.night.copy(start = it.toInt())) })
+    add(Option("nightEnd", "Ambient and night", "Night ends", "${st.night.end}", times(st.night.end)) { st.changeNight(st.night.copy(end = it.toInt())) })
+    add(Option("nightDim", "Ambient and night", "Dimming", "${st.night.dim}", NightLook.LEVELS.mapIndexed { i, l -> "$i" to l.first }) { st.changeNight(st.night.copy(dim = it.toInt())) })
+    add(flag("alerts", "Ambient and night", "Severe weather alerts", st.alertsOn) { st.changeAlertsOn(it) })
+  }
+
+  fun json(st: LauncherState) = JSONArray(list(st).map { o -> JSONObject().put("key", o.key).put("group", o.group).put("label", o.label).put("value", o.value)
+    .put("choices", JSONArray(o.choices.map { JSONArray(listOf(it.first, it.second)) })) })
+
+  /** Only listed values are accepted; settings this version doesn't know are ignored. */
+  fun problem(st: LauncherState, o: JSONObject): String? =
+    if (list(st).any { o.has(it.key) && o.optString(it.key) !in it.choices.map { c -> c.first } }) "One of those settings isn't valid. Reload the page and try again." else null
+  fun apply(st: LauncherState, o: JSONObject) = list(st).forEach { if (o.has(it.key) && o.optString(it.key) != it.value) it.set(o.optString(it.key)) }
+}
+
 object PhoneEdit {
   private val PKG = Regex("[A-Za-z0-9_.]{1,200}")
 
@@ -44,7 +80,7 @@ object PhoneEdit {
     return JSONObject().put("note", st.note).put("title", c.title).put("date", date).put("yearly", c.yearly)
       .put("dock", JSONArray(st.favoriteApps.map(::app)))
       .put("apps", JSONArray((if (st.appsLoaded) st.visibleApps else st.favoriteApps).sortedBy { it.label.lowercase() }.map(::app)))
-      .put("photos", st.myPhotos.size).put("max", MAX_DOCK)
+      .put("options", PhoneOptions.json(st)).put("photos", st.myPhotos.size).put("max", MAX_DOCK)
   }
 
   /** Checks everything before changing anything. Main thread. */
@@ -55,6 +91,9 @@ object PhoneEdit {
     val dock = (0 until arr.length()).map { arr.optString(it) }.distinct()
     if (dock.size > MAX_DOCK) return "The dock holds $MAX_DOCK apps."
     if (dock.any { !PKG.matches(it) }) return "Reload the page and try again."
+    val options = o.optJSONObject("options") ?: JSONObject()
+    PhoneOptions.problem(st, options)?.let { return it }
+    PhoneOptions.apply(st, options)
     st.changeNote(o.optString("note").replace(Regex("\\s+"), " ").trim().take(140))
     val title = o.optString("title").trim().take(40)
     val yearly = o.optBoolean("yearly", true)
@@ -84,7 +123,7 @@ fun PhoneSettingsScreen(st: LauncherState, actions: Actions) {
         Spacer(Modifier.height(12.dp))
         Step("1", "Connect your phone to the same Wi-Fi as the TV.")
         Step("2", "Scan the code with your phone's camera.")
-        Step("3", "Edit the note, countdown and dock, or back up and restore.")
+        Step("3", "Change the look, note, countdown and dock, or back up.")
         Spacer(Modifier.height(14.dp))
         if (p.url != null) {
           T("Or open in a browser", 13.sp, color = Ink.copy(alpha = 0.65f), weight = FontWeight.SemiBold, spacing = 1.sp)
@@ -118,15 +157,17 @@ input.t,select{width:100%;font-size:17px;padding:13px;border-radius:14px;border:
 label.c{display:flex;gap:10px;align-items:center;font-size:16px;margin:2px 0 4px}label.c input{width:20px;height:20px}
 .app{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.1)}.app span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .app button{width:42px;height:42px;border:0;border-radius:12px;background:rgba(255,255,255,.12);color:#fff;font-size:16px}.app button:disabled{opacity:.3}
-#add{margin:12px 0 0}a.btn{text-decoration:none}.ph{font-size:15px;margin-top:12px;min-height:20px}.err{color:#ffb4a8}.ok{color:#7be0a0}</style></head>
+#add{margin:12px 0 0}summary{font-size:17px;font-weight:600;cursor:pointer}.op{display:block;font-size:14px;margin-top:12px}.op select{margin:5px 0 0}pre{white-space:pre-wrap;font-size:12px;user-select:all;-webkit-user-select:all}a.btn{text-decoration:none}.ph{font-size:15px;margin-top:12px;min-height:20px}.err{color:#ffb4a8}.ok{color:#7be0a0}</style></head>
 <body><div class=w><h1>TV Launcher</h1><p>Changes show up on the TV when you save.</p>
 <div class=card><h2>Note</h2><input class=t id=note maxlength=140 placeholder="A short message for the home screen">
 <h2>Countdown</h2><input class=t id=title maxlength=40 placeholder="Event"><input class=t id=date type=date><label class=c><input type=checkbox id=yearly> Repeats every year</label></div>
 <div class=card><h2>Dock</h2><div id=dock></div><select id=add></select></div>
+<div id=opts></div>
 <div class=card><button class=btn id=save disabled>Save to TV</button><div class=ph id=ph>Loading…</div></div>
 <div class=card><h2>Backup</h2><p>Saves your settings, dock, buttons, ZIP code and uploaded photos to this phone. Your API.Bible key is left out.</p>
 <a class=btn id=bk href="/{{PIN}}/backup" download>Download backup</a><label class="btn alt" for=f>Restore a backup</label><input id=f type=file accept=".zip,application/zip">
-<div class=bar><i id=b></i></div><div class=ph id=rs></div></div></div>
+<div class=bar><i id=b></i></div><div class=ph id=rs></div></div>
+<details class=card><summary>Diagnostics</summary><p>Speed and storage details from this TV. Nothing is sent anywhere.</p><pre id=diag></pre></details></div>
 <script>
 const PIN='{{PIN}}',el=i=>document.getElementById(i);let dock=[],apps=[],max=24;
 function show(i,t,c){el(i).textContent=t;el(i).className='ph'+(c?' '+c:'');}
@@ -137,11 +178,14 @@ function draw(){const d=el('dock');d.innerHTML='';dock.forEach((a,i)=>{const r=d
   const q=el('add');q.innerHTML='';const o=document.createElement('option');o.textContent=dock.length<max?'Add an app…':'The dock is full';o.value='';q.append(o);q.disabled=dock.length>=max;
   apps.filter(a=>!dock.some(x=>x.pkg==a.pkg)).forEach(a=>{const o=document.createElement('option');o.value=a.pkg;o.textContent=a.label;q.append(o);});}
 el('add').onchange=e=>{const a=apps.find(x=>x.pkg==e.target.value);if(a)dock.push(a);draw();};
+function opts(l){const box=el('opts');box.innerHTML='';const g={};l.forEach(o=>{if(!g[o.group]){const d=document.createElement('details');d.className='card';const s=document.createElement('summary');s.textContent=o.group;d.append(s);box.append(d);g[o.group]=d;}
+  const w=document.createElement('label');w.className='op';w.textContent=o.label;const q=document.createElement('select');q.dataset.key=o.key;o.choices.forEach(c=>{const x=document.createElement('option');x.value=c[0];x.textContent=c[1];q.append(x);});q.value=o.value;w.append(q);g[o.group].append(w);});}
+const picked=()=>Object.fromEntries([...document.querySelectorAll('#opts select')].map(q=>[q.dataset.key,q.value]));
 async function load(){try{const s=await(await fetch('/'+PIN+'/state',{cache:'no-store'})).json();dock=s.dock;apps=s.apps;max=s.max;
-  ['note','title','date'].forEach(k=>el(k).value=s[k]);el('yearly').checked=s.yearly;draw();el('save').disabled=false;show('ph','');}
+  ['note','title','date'].forEach(k=>el(k).value=s[k]);el('yearly').checked=s.yearly;draw();opts(s.options);el('diag').textContent=s.diag||'';el('save').disabled=false;show('ph','');}
   catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}}
 el('save').onclick=async()=>{el('save').disabled=true;show('ph','Saving…');
-  try{const r=await fetch('/'+PIN+'/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:el('note').value,title:el('title').value,date:el('date').value,yearly:el('yearly').checked,dock:dock.map(a=>a.pkg)})});
+  try{const r=await fetch('/'+PIN+'/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:el('note').value,title:el('title').value,date:el('date').value,yearly:el('yearly').checked,dock:dock.map(a=>a.pkg),options:picked()})});
     const j=await r.json();show('ph',j.message,j.ok?'ok':'err');}catch(e){show('ph','Couldn\'t reach the TV. Same Wi-Fi?','err');}
   el('save').disabled=false;};
 el('f').onchange=()=>{const file=el('f').files[0];el('f').value='';if(!file)return;

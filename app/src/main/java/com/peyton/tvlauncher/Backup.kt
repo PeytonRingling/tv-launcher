@@ -23,14 +23,15 @@ object Backup {
   private const val MAX_SETTINGS = 256 * 1024
   private const val MAX_PHOTO = 60L * 1024 * 1024
   private val STRINGS = listOf("fav", "layout", "cards", "clockStyle", "clockFont", "clockWeight", "cdTitle", "note", "appKeys", "doubleKeys", "holdKeys", "weatherPlace")
-  private val INTS = listOf("idle", "wallpaper", "ambientSource", "cdMonth", "cdDay", "cdYear")
-  private val FLAGS = listOf("24h", "celsius", "weather", "clockAmbient", "cdYearly", "enhance", "appKeysOn", VerseSeed.NOTICE, "seeded")
-  private const val HIDDEN = "hidden"
+  private val INTS = listOf("idle", "wallpaper", "ambientSource", "cdMonth", "cdDay", "cdYear", "nightStart", "nightEnd", "nightDim")
+  private val FLAGS = listOf("24h", "celsius", "weather", "clockAmbient", "cdYearly", "enhance", "appKeysOn", VerseSeed.NOTICE, "seeded", "night", "nightOffer", "wxAlerts")
+  /** Kids mode travels as its app list only: never the PIN, never switched on. */
+  private val SETS = listOf("hidden", Kids.APPS)
 
   fun settings(sp: SharedPreferences): JSONObject {
     val o = JSONObject(); val all = sp.all
     (STRINGS + INTS + FLAGS).forEach { k -> all[k]?.let { o.put(k, it) } }
-    (all[HIDDEN] as? Set<*>)?.let { o.put(HIDDEN, JSONArray(it.toList())) }
+    SETS.forEach { k -> (all[k] as? Set<*>)?.let { o.put(k, JSONArray(it.toList())) } }
     return JSONObject().put("app", "tv-launcher").put("format", FORMAT).put("settings", o)
   }
 
@@ -44,8 +45,10 @@ object Backup {
     INTS.forEach { k -> val v = o.opt(k); if (v is Int) e.putInt(k, v) else e.remove(k) }
     FLAGS.forEach { k -> val v = o.opt(k); if (v is Boolean) e.putBoolean(k, v) else e.remove(k) }
     if (o.opt("fav") is String) e.putBoolean("seeded", true)   // never replaced by the first-run dock
-    val hidden = o.optJSONArray(HIDDEN)
-    if (hidden != null) e.putStringSet(HIDDEN, (0 until hidden.length()).mapTo(HashSet()) { hidden.optString(it) }) else e.remove(HIDDEN)
+    SETS.forEach { k ->
+      val a = o.optJSONArray(k)
+      if (a != null) e.putStringSet(k, (0 until a.length()).mapTo(HashSet()) { a.optString(it) }) else e.remove(k)
+    }
     if (o.optString("weatherPlace") != sp.getString("weatherPlace", "")) e.remove("weatherJson").remove("weatherAt")   // forecast of the old place
     return if (e.commit()) null else "The TV couldn't save the settings."
   }

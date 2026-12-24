@@ -180,7 +180,7 @@ fun ShelfHome(env: HomeEnv) {
         }
       }
     }
-    T("\u25C0 \u25B6 browse   ·   OK play   ·   hold OK for options", 11.sp, Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp), color = Cream.copy(alpha = 0.5f), family = Playfair)
+    T("\u25C0 \u25B6 browse   ·   OK play" + if (env.st.kidsOn) "" else "   ·   hold OK for options", 11.sp, Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp), color = Cream.copy(alpha = 0.5f), family = Playfair)
     // ---------------- launch: the record leaves the sleeve, grows and spins up to centre, then the room goes dark
     if (fx.launching >= 0) Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = ((fx.launch.value - 0.6f) / 0.4f).coerceIn(0f, 1f)) })
   }

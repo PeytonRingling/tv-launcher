@@ -208,13 +208,33 @@ class RemoteKeysActivityTest {
       until { f.isDone }; return f.get()
     }
     assertTrue(org.json.JSONObject(req("/state").decodeToString()).has("dock"))
-    req("/save", """{"note":"From phone","title":"","date":"","yearly":true,"dock":["com.netflix.ninja"]}""".toByteArray())
-    assertEquals("From phone", a.st.note); assertEquals("com.netflix.ninja", a.st.favorites.first())
+    val options = org.json.JSONObject(req("/state").decodeToString()); assertTrue(options.getString("diag").contains("App list refresh")); assertTrue(options.getJSONArray("options").length() > 10)
+    req("/save", """{"options":{"layout":"SIDE_RAIL"},"note":"From phone","title":"","date":"","yearly":true,"dock":["com.netflix.ninja"]}""".toByteArray())
+    assertEquals("From phone", a.st.note); assertEquals("com.netflix.ninja", a.st.favorites.first()); assertEquals(HomeLayout.SIDE_RAIL, a.st.layout)
     val zip = req("/backup"); a.st.changeNote("changed since")
     req("/restore", zip); until { a.st.phoneUi?.ok == true && a.st.phoneUi?.message == "Settings restored." }
     assertEquals("From phone", a.st.note)
     a.st.screen = Screen.SETTINGS; a.stopPhoneServer()
     assertNull(a.st.phoneUi); c.pause().stop().destroy()
+  }
+
+  @Test fun kidsModeLocksButtonsAndSettings() {
+    val a = activity(); val disney = "com.disney.disneyplus"
+    a.st.bindKey(RemoteKeys.ButtonId("s333"), RemoteKeys.SETTINGS)
+    a.st.toggleKidsApp(disney); a.st.setKidsPin("1234"); a.st.startKids()
+    fun asks() { assertTrue(a.st.kidsPrompt); assertNull(shadowOf(a).nextStartedActivity); a.st.kidsPrompt = false }
+    press(a, KeyEvent.KEYCODE_STEM_1, 470); asks()                                    // Netflix isn't allowed
+    press(a, KeyEvent.KEYCODE_UNKNOWN, 333); asks()                                   // Android settings
+    a.systemSettings(); asks(); a.homeSettings(); asks(); a.remoteSettings(); asks()
+    a.st.inputsOpen = true; assertFalse(a.st.inputsOpen); asks()
+    a.st.screen = Screen.PHONE_SETTINGS; assertEquals(Screen.HOME, a.st.screen); asks()
+    enterDockEdit(a.st); assertNull(a.st.dockEdit); asks()
+    // From another app: the button service opens nothing either, and it survives a restart.
+    assertTrue(StreamingButtons.open(ctx, "com.netflix.ninja")); assertNull(shadowOf(ctx).nextStartedActivity)
+    assertTrue(LauncherState(Prefs(ctx)).kidsOn)
+    a.st.toggleKidsApp("com.netflix.ninja"); press(a, KeyEvent.KEYCODE_STEM_1, 470)
+    assertEquals("com.netflix.ninja", shadowOf(a).nextStartedActivity?.component?.packageName)
+    assertNull(a.st.unlockKids("1234")); a.systemSettings(); assertNotNull(shadowOf(a).nextStartedActivity)
   }
 
   @Test fun netflixButtonOpensNetflix() {

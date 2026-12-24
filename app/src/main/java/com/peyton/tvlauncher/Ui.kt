@@ -214,12 +214,13 @@ fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape, fill: Color = Colo
   this.clip(shape).background(fill).border(1.dp, Brush.verticalGradient(listOf(edge, edge.copy(alpha = edge.alpha * 0.25f))), shape)
 
 /** D-pad friendly click: acts on key-up only if the key-down landed here; holding OK (or MENU) = long press. */
-fun Modifier.dpadClick(onClick: () -> Unit, onLong: (() -> Unit)? = null): Modifier = composed {
+/** [label] is what a screen reader says when the element has no text of its own. */
+fun Modifier.dpadClick(onClick: () -> Unit, onLong: (() -> Unit)? = null, label: String? = null): Modifier = composed {
   val click by rememberUpdatedState(onClick)
   val long by rememberUpdatedState(onLong)
   var sawDown by remember { mutableStateOf(false) }
   var longFired by remember { mutableStateOf(false) }
-  this
+  (if (LocalScreenReader.current) button(label, { click() }, if (onLong != null) ({ long?.invoke() }) else null) else this)
     .onKeyEvent { e ->
       val k = e.nativeKeyEvent
       when (k.keyCode) {
@@ -385,7 +386,7 @@ fun AppTile(
         .then(moveMod)
         .focusRequester(focusRequester)
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
-        .dpadClick(onClick, onLong)
+        .dpadClick(onClick, onLong, app.label)
         .focusProperties { this.canFocus = canFocus }
         .focusable()
         .clip(shape)
@@ -464,7 +465,7 @@ fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit, focusRequ
         .graphicsLayer { scaleX = 1f + 0.12f * k; scaleY = 1f + 0.12f * k }
         .focusRequester(focusRequester)
         .onFocusChanged { focused = it.isFocused }
-        .dpadClick(onClick)
+        .dpadClick(onClick, label = label)
         .focusable()
         .glass(CircleShape, fill = lerpColor(Color(0x22FFFFFF), Color(0xF2FFFFFF), k)),
       Alignment.Center,
@@ -489,6 +490,7 @@ fun OverlayMenu(title: String, subtitle: String?, header: (@Composable () -> Uni
   LaunchedEffect(Unit) { tryFocus(fr) }
   Box(
     Modifier.fillMaxSize().background(Color(0xA6000000))
+      .spoken("$title. ${items.getOrNull(sel)?.label ?: ""}, ${sel + 1} of ${items.size}", live = true) { items.getOrNull(sel)?.action?.invoke() }
       .focusRequester(fr)
       .onKeyEvent { e ->
         val k = e.nativeKeyEvent; val down = k.action == NKey.ACTION_DOWN
