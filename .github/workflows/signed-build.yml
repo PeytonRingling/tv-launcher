@@ -1,4 +1,4 @@
-name: Sign and post the TV Launcher 4.7 test build
+name: Build verified TV APK
 on:
   workflow_dispatch:
 
@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   signed:
-    if: github.ref == 'refs/heads/claude/quirky-wozniak-kn510f' && github.repository == 'PeytonRingling/tv-launcher'
+    if: github.ref == 'refs/heads/main' && github.repository == 'PeytonRingling/tv-launcher'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -43,30 +43,3 @@ jobs:
           path: release/tv-launcher-v4.7-vc22.apk
           if-no-files-found: error
           retention-days: 7
-  prerelease:
-    needs: signed
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - name: Post the verified APK as a pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: PeytonRingling/tv-launcher
-          APK: tv-launcher-v4.7-vc22.apk
-        run: |
-          set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" -n verified-tv-launcher
-          SUM=$(sha256sum "$APK" | cut -d' ' -f1)
-          cat > notes.md <<EOF
-          Test build. The TV's update check ignores it. Download the APK on your phone, then on the TV open **Settings → System → Update launcher** and send it with the QR code.
-
-          - First build shrunk and optimized with R8.
-          - Streaming buttons work from the screensaver, and a button with no installed app offers setup on a second press.
-          - **Settings → Remote → Remote key test** has a checklist for Netflix, YouTube, Prime Video and Disney+.
-
-          Build 22 · APK SHA-256 \`$SUM\`
-          EOF
-          gh release create v4.7-test "$APK" --target c52eed4e9147d5bf74894655d5b9c063561f08df --title "TV Launcher 4.7 test (build 22)" --prerelease --latest=false --notes-file notes.md
