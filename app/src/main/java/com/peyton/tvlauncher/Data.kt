@@ -212,8 +212,6 @@ object WeatherApi {
 
   fun fetchJson(p: WeatherPlace?): String? = if (p == null) null else try {
     val c = Net.open(Net.Service.WEATHER, url(p))
-    c.connectTimeout = 8000; c.readTimeout = 8000
-    c.setRequestProperty("User-Agent", "TvLauncher/1.0")
     try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
   } catch (_: Exception) { null }
 
@@ -365,7 +363,8 @@ enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
 /** Live info for the "Add API.Bible key" screen. Never holds the key itself. */
 data class KeyUi(val url: String? = null, val pin: String = "", val phase: KeyPhase = KeyPhase.WAITING,
-  val message: String = "Waiting for the key from your phone.", val serverError: String? = null)
+  val message: String = "Waiting for the key from your phone.", val serverError: String? = null,
+  /** What the QR code holds: [url] plus the [Seal] code. */ val qr: String? = null)
 
 /** Live info for the "Add photos from phone" screen. */
 data class UploadUi(val url: String?, val pin: String, val received: Int = 0, val error: String? = null,

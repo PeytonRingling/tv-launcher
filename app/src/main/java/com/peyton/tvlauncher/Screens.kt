@@ -607,7 +607,7 @@ fun VerseKeyScreen(st: LauncherState, actions: Actions) {
   val k = st.keyUi ?: KeyUi()
   val done = remember { FocusRequester() }
   LaunchedEffect(Unit) { delay(50); tryFocus(done) }
-  val qr = remember(k.url) { k.url?.let { PhotoServer.qr(it, 480).asImageBitmap() } }
+  val qr = remember(k.qr ?: k.url) { (k.qr ?: k.url)?.let { PhotoServer.qr(it, 480).asImageBitmap() } }
   val color = when (k.phase) { KeyPhase.ERROR -> Color(0xFFFFB4A8); KeyPhase.SAVED -> Color(0xFF7BE0A0); else -> Ink }
   Box(Modifier.fillMaxSize()) {
     Backdrop(st.backdrop)
@@ -620,7 +620,7 @@ fun VerseKeyScreen(st: LauncherState, actions: Actions) {
         Step("3", "Paste the API key and press Save. The TV checks it once.")
         Spacer(Modifier.height(12.dp))
         if (k.url != null) {
-          T("Or open in a browser", 13.sp, color = Ink.copy(alpha = 0.65f), weight = FontWeight.SemiBold, spacing = 1.sp)
+          T("Or open in a browser (not encrypted)", 13.sp, color = Ink.copy(alpha = 0.65f), weight = FontWeight.SemiBold, spacing = 1.sp)
           Spacer(Modifier.height(4.dp))
           T(k.url, 24.sp, weight = FontWeight.Medium)
           Spacer(Modifier.height(4.dp))

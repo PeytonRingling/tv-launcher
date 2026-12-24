@@ -43,18 +43,41 @@ object Net {
 
   private val LOOPBACK = setOf("127.0.0.1", "localhost")   // never leaves the TV; the tests' fake servers
 
-  /** Throws [Off] when the user switched this off, or [IOException] for a server that isn't allowed. */
-  fun open(s: Service, url: String): HttpURLConnection {
+  private const val MAX_HOPS = 5
+  /** GitHub keeps release files on its own download servers, which change names. */
+  private const val GITHUB_FILES = ".githubusercontent.com"
+
+  /**
+   * Sends a GET and returns the answered connection. Throws [Off] when the user switched this off, or [IOException] when it
+   * can't be reached or the server isn't allowed. Redirects get the same checks, and none are followed with an API key.
+   */
+  fun open(s: Service, url: String, connectMs: Int = 8000, readMs: Int = 8000, headers: Map<String, String> = mapOf("User-Agent" to "TvLauncher/1.0")): HttpURLConnection {
+    var u = check(s, url); var hops = 0
+    last[s] = System.currentTimeMillis()
+    while (true) {
+      val c = u.openConnection() as HttpURLConnection
+      c.connectTimeout = connectMs; c.readTimeout = readMs; c.instanceFollowRedirects = false
+      headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+      val next = try { c.responseCode.takeIf { it in REDIRECTS && "api-key" !in headers }?.let { c.getHeaderField("Location") } } catch (e: Exception) { c.disconnect(); throw if (e is IOException) e else IOException(e) }
+      if (next == null) return c
+      c.disconnect()
+      if (++hops > MAX_HOPS) throw IOException("too many redirects")
+      u = check(s, URL(u, next).toString(), u)
+    }
+  }
+  private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+  /** [from]: the page that redirected here. Only a test server on this device may point back at the device. */
+  internal fun check(s: Service, url: String, from: URL? = null): URL {
     val p = sp
     if (p != null && !p.getBoolean(ON, true)) throw Off("Internet use is off in Settings › Privacy.")
     if (p != null && s.name in p.getStringSet(OFF_LIST, emptySet())!!) throw Off("${s.title} is off in Settings › Privacy.")
     val u = URL(url); val host = u.host.lowercase()
-    if (host !in LOOPBACK) {
+    if (host !in LOOPBACK || (from != null && from.host.lowercase() !in LOOPBACK)) {
       if (u.protocol != "https") throw IOException("not https")
-      if (s.hosts.isNotEmpty() && host !in s.hosts) throw IOException("server not allowed")
+      if (s.hosts.isNotEmpty() && host !in s.hosts && !(from != null && s == Service.UPDATES && host.endsWith(GITHUB_FILES))) throw IOException("server not allowed")
     }
-    last[s] = System.currentTimeMillis()
-    return u.openConnection() as HttpURLConnection
+    return u
   }
 }
 

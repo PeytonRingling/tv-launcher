@@ -36,7 +36,6 @@ object ZipLookup {
     if (!isValid(zip)) return ZipResult.Failed("Enter all 5 digits of the ZIP code.")
     return try {
       val c = Net.open(Net.Service.WEATHER, "$apiBase/us/$zip")
-      c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "TvLauncher/1.0")
       try {
         when (val code = c.responseCode) {
           200 -> parse(zip, c.inputStream.bufferedReader().use { it.readText() })?.let { ZipResult.Found(it) }

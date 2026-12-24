@@ -74,15 +74,12 @@ object GitHubReleases {
     }
   }
 
-  private fun open(url: String): HttpURLConnection = Net.open(Net.Service.UPDATES, url).apply {
-    connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
-    setRequestProperty("User-Agent", "PeytonRingling-app-updater")
-    setRequestProperty("Accept", "application/vnd.github+json")
-  }
+  private fun open(url: String, accept: String): HttpURLConnection =
+    Net.open(Net.Service.UPDATES, url, 15_000, 20_000, mapOf("User-Agent" to "PeytonRingling-app-updater", "Accept" to accept))
 
   /** Blocking; call off the main thread. Never throws. */
   fun fetchLatest(repo: String, prefix: String, installedVc: Long): GhCheck = try {
-    val c = open(latestUrl(repo))
+    val c = open(latestUrl(repo), "application/vnd.github+json")
     try {
       val code = c.responseCode
       val body = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -100,7 +97,7 @@ object GitHubReleases {
   /** Blocking download to [dest] (via a .part file). Throws IOException with a readable message. */
   fun download(rel: GhRelease, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }) {
     val part = File(dest.path + ".part"); part.delete()
-    val c = open(rel.apkUrl).apply { setRequestProperty("Accept", "application/octet-stream") }
+    val c = open(rel.apkUrl, "application/octet-stream")
     try {
       if (c.responseCode != 200) throw IOException("Download failed (HTTP ${c.responseCode}).")
       val total = c.contentLengthLong.takeIf { it > 0 } ?: rel.size
