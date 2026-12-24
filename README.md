@@ -8,6 +8,14 @@ A D-pad Home screen for Hisense Google TV. Android still runs your apps, the Pla
 - **Change the photo on the ambient screen** with Left and Right. Any other button still returns to Home. In the system screensaver, every button still closes it.
 - The same photo no longer shows twice in a row when the photos start over.
 - A photo preview that was cut off while being saved no longer stays broken.
+- Also new since 4.7, the last public release:
+  - **Calendar card**, and a row of recent apps in All apps.
+  - **Kids mode** with a PIN, a daily time limit and a bedtime.
+  - **Night mode**, a **sleep timer** and **severe weather alerts**.
+  - **Back up, restore and edit from your phone**. Your API.Bible key and calendar links are encrypted on the way when you scan the code.
+  - **Settings has sections** and remembers your place. **Settings → System → What's new** lists the new features and opens each one's setting.
+  - **Settings → System → Privacy** shows everything the launcher contacts, with a switch for each.
+  - **Plain Home**: a simple app list opens if the launcher keeps closing unexpectedly.
 
 ## 5.5 (build 32)
 
