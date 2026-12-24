@@ -208,7 +208,7 @@ fun SpaceHome(env: HomeEnv) {
         (androidx.compose.animation.fadeIn(tween(200, delayMillis = 60)) + androidx.compose.animation.slideInVertically(tween(300, easing = StyleDecel)) { it / 3 }) togetherWith
           (androidx.compose.animation.fadeOut(tween(110)) + androidx.compose.animation.slideOutVertically(tween(180)) { -it / 4 })
       }) { i -> T(items.getOrNull(i)?.label ?: "", 24.sp, weight = FontWeight.Bold, family = SpaceGrotesk, shadow = TextShadow) }
-      T("\u25C0 \u25B6  turn the orbit   ·   OK  launch   ·   hold OK  options", 11.sp, Modifier.padding(top = 4.dp), color = Ink.copy(alpha = 0.5f), family = SpaceGrotesk, spacing = 1.sp)
+      T("\u25C0 \u25B6  turn the orbit   ·   OK  launch" + if (env.st.kidsOn) "" else "   ·   hold OK  options", 11.sp, Modifier.padding(top = 4.dp), color = Ink.copy(alpha = 0.5f), family = SpaceGrotesk, spacing = 1.sp)
     }
     // ---------------- focus anchors (the planets are drawn above; these carry focus, keys and the requesters)
     Row(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = 0f }) {

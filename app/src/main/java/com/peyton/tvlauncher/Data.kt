@@ -356,7 +356,7 @@ object Photos {
 
 // ---------------------------------------------------------------- UI state
 
-enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH }
+enum class Screen { HOME, SETTINGS, PHONE_UPLOAD, MY_PHOTOS, UPDATE, LAYOUT, CARDS, CLOCK, WEATHER_ZIP, VERSE_KEY, REMOTE_KEYS, HEALTH, PHONE_SETTINGS, KIDS }
 
 enum class KeyPhase { WAITING, CHECKING, SAVED, ERROR }
 
@@ -381,7 +381,38 @@ class LauncherState(private val prefs: Prefs) {
   var hidden by mutableStateOf(prefs.hidden)
   var drawMs by mutableStateOf<Long?>(null)
   var refreshMs by mutableStateOf<Long?>(null)
-  var screen by mutableStateOf(Screen.HOME)
+  /** Process start to first draw; null when the process was already running. */
+  var processMs by mutableStateOf<Long?>(null)
+  // ---- Kids mode (KidsMode.kt). Everything it locks goes through these setters, so no layout or button can get around it.
+  var kidsOn by mutableStateOf(Kids.on(prefs.sp)); private set
+  var kidsApps by mutableStateOf(Kids.apps(prefs.sp)); private set
+  var kidsHasPin by mutableStateOf(Kids.hasPin(prefs.sp)); private set
+  /** The "enter the PIN" prompt over Home. */
+  var kidsPrompt by mutableStateOf(false)
+  /** Kids mode screen: the new PIN prompt. */
+  var kidsNewPin by mutableStateOf(false)
+  /** False (and asks for the PIN) while kids mode is on. */
+  fun unlocked(): Boolean { if (kidsOn) kidsPrompt = true; return !kidsOn }
+  /** Does this app show on Home? */
+  fun shows(pkg: String) = if (kidsOn) pkg in kidsApps else pkg !in hidden
+  fun toggleKidsApp(pkg: String) { kidsApps = if (pkg in kidsApps) kidsApps - pkg else kidsApps + pkg; prefs.sp.edit().putStringSet(Kids.APPS, kidsApps).apply() }
+  fun setKidsPin(pin: String) { Kids.setPin(prefs.sp, pin); kidsHasPin = true; kidsNewPin = false }
+  fun startKids() {
+    if (!kidsHasPin || kidsApps.isEmpty()) return
+    goHome(false); kidsOn = true
+    prefs.sp.edit().putBoolean(Kids.ON, true).apply()
+  }
+  /** Returns why not, or null when kids mode is off. */
+  fun unlockKids(pin: String): String? = when (Kids.check(prefs.sp, pin)) {
+    Kids.Check.WRONG -> "That's not the PIN."
+    Kids.Check.LOCKED -> "Too many tries. Wait a minute."
+    Kids.Check.OK -> { kidsOn = false; kidsPrompt = false; prefs.sp.edit().putBoolean(Kids.ON, false).apply(); null }
+  }
+
+  private var screenState by mutableStateOf(Screen.HOME)
+  var screen: Screen
+    get() = screenState
+    set(v) { if (v == Screen.HOME || unlocked()) screenState = v }
   var ambient by mutableStateOf(false)
   var place by mutableStateOf(prefs.weatherPlace)
   var weather by mutableStateOf(if (prefs.weatherPlace != null) WeatherApi.parse(prefs.weatherJson, prefs.weatherAt) else null)
@@ -397,6 +428,7 @@ class LauncherState(private val prefs: Prefs) {
   /** Bumped on every foreground session; the card re-reports FUMS for the verse it shows. */
   var verseSession by mutableIntStateOf(0)
   var keyUi by mutableStateOf<KeyUi?>(null)
+  var phoneUi by mutableStateOf<PhoneUi?>(null)
   /** ZIP picker status: null = idle, "…" while looking up, otherwise an error to show (the old place is kept). */
   var zipStatus by mutableStateOf<String?>(null)
   var photos by mutableStateOf(listOf<Photo>())
@@ -414,8 +446,14 @@ class LauncherState(private val prefs: Prefs) {
   var wallpaperChoice by mutableIntStateOf(prefs.wallpaper)
   var allApps by mutableStateOf(false)
   var inputs by mutableStateOf(listOf<InputUi>())
-  var menuFor by mutableStateOf<AppEntry?>(null)
-  var inputsOpen by mutableStateOf(false)
+  private var menuState by mutableStateOf<AppEntry?>(null)
+  var menuFor: AppEntry?
+    get() = menuState
+    set(v) { if (v == null || unlocked()) menuState = v }
+  private var inputsState by mutableStateOf(false)
+  var inputsOpen: Boolean
+    get() = inputsState
+    set(v) { if (!v || unlocked()) inputsState = v }
   var moving by mutableStateOf<String?>(null)
   var homeTick by mutableIntStateOf(0)
   var idleMinutes by mutableIntStateOf(prefs.idleMinutes)
@@ -433,7 +471,19 @@ class LauncherState(private val prefs: Prefs) {
   var recents by mutableStateOf(prefs.sp.getString("recents", "")!!.split(',').filter { it.isNotBlank() })
   var usageAccess by mutableStateOf(false)
   var photoOfDay by mutableStateOf<ImageBitmap?>(null)
-  var dockEdit by mutableStateOf<DockEditor?>(null)
+  private var dockEditState by mutableStateOf<DockEditor?>(null)
+  var dockEdit: DockEditor?
+    get() = dockEditState
+    set(v) { if (v == null || unlocked()) dockEditState = v }
+  var night by mutableStateOf(NightLook.load(prefs))
+  fun changeNight(n: NightLook) { night = n; NightLook.save(prefs, n) }
+  /** Night mode's "Set a sleep timer?" menu is open. */
+  var sleepOffer by mutableStateOf(false)
+  var alertsOn by mutableStateOf(prefs.sp.getBoolean("wxAlerts", true))
+  fun changeAlertsOn(v: Boolean) { alertsOn = v; if (!v) alerts = emptyList(); prefs.sp.edit().putBoolean("wxAlerts", v).apply() }
+  /** Severe weather alerts for [place]; may include ended ones, see [WxAlerts.current]. */
+  var alerts by mutableStateOf(emptyList<WxAlert>())
+  var screenReader by mutableStateOf(false)
   /** Bumped when the background photo worker finishes a photo (meta/thumb ready). */
   var photoMetaTick by mutableIntStateOf(0)
 
@@ -475,6 +525,7 @@ class LauncherState(private val prefs: Prefs) {
    */
   fun goHome(wasInFront: Boolean) {
     ambient = false; dockEdit = null; menuFor = null; inputsOpen = false; moving = null; allApps = false; remotePick = false
+    kidsPrompt = false; kidsNewPin = false; sleepOffer = false
     screen = Screen.HOME
     if (wasInFront) homeTick++
   }
@@ -489,10 +540,11 @@ class LauncherState(private val prefs: Prefs) {
   fun replaceFavorites(l: List<String>) = updateFavorites(l)
 
   // Cached: only recomputed when apps / hidden / favorites actually change (not on every recomposition).
-  val visibleApps: List<AppEntry> by androidx.compose.runtime.derivedStateOf { apps.filter { it.pkg !in hidden } }
+  val visibleApps: List<AppEntry> by androidx.compose.runtime.derivedStateOf { apps.filter { shows(it.pkg) } }
   val favoriteApps: List<AppEntry> by androidx.compose.runtime.derivedStateOf {
     val byPkg = (if (appsLoaded) apps else dockSnapshot).associateBy { it.pkg }
-    favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
+    if (!kidsOn) favorites.mapNotNull { byPkg[it] }.filter { it.pkg !in hidden }
+    else ((favorites.filter { it in kidsApps }).mapNotNull { byPkg[it] } + kidsApps.mapNotNull { byPkg[it] }.sortedBy { it.label.lowercase() }).distinctBy { it.pkg }.take(MAX_DOCK)
   }
 
   fun releaseArtwork() {
@@ -543,8 +595,19 @@ class LauncherState(private val prefs: Prefs) {
   fun changeCelsius(v: Boolean) { celsius = v; prefs.celsius = v }
   fun changeShowWeather(v: Boolean) { showWeather = v; prefs.showWeather = v }
   fun setWeatherJson(json: String) { WeatherApi.parse(json)?.let { weather = it; prefs.weatherJson = json } }
+  /** A backup was restored into the prefs: show it everywhere without restarting. */
+  fun reload() {
+    val n = LauncherState(prefs)
+    favorites = n.favorites; hidden = n.hidden; place = n.place; weather = n.weather; verseNotice = n.verseNotice
+    ambientSource = n.ambientSource; wallpaperChoice = n.wallpaperChoice; idleMinutes = n.idleMinutes
+    use24h = n.use24h; celsius = n.celsius; showWeather = n.showWeather
+    layout = n.layout; cards = n.cards; clock = n.clock; countdown = n.countdown; note = n.note; autoEnhance = n.autoEnhance
+    kidsApps = n.kidsApps; night = n.night; alertsOn = n.alertsOn; if (!alertsOn) alerts = emptyList()
+    appKeysOn = n.appKeysOn; appKeys = n.appKeys; doubleKeys = n.doubleKeys; holdKeys = n.holdKeys
+  }
+
   /** New location: persist it and drop the old forecast so the cards never show one place's weather under another's name. */
-  fun changePlace(p: WeatherPlace) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null }
+  fun changePlace(p: WeatherPlace) { prefs.weatherPlace = p; prefs.weatherJson = null; place = p; weather = null; alerts = emptyList() }
 }
 
 /** A TV input for the Inputs card. */
@@ -557,6 +620,10 @@ object MyPhotos {
   const val MAX_PHOTOS = 400
   private fun dir(ctx: Context) = java.io.File(ctx.filesDir, "photos").apply { mkdirs() }
   private fun thumbs(ctx: Context) = java.io.File(ctx.filesDir, "thumbs").apply { mkdirs() }
+
+  /** Names given by [store]; a restored backup may only bring back files with such names. */
+  val NAME = Regex("\\d{1,16}_\\d{1,4}_\\d{1,4}\\.jpg")
+  fun has(ctx: Context, name: String) = java.io.File(dir(ctx), name).exists()
 
   fun list(ctx: Context): List<Photo> =
     (dir(ctx).listFiles { f -> f.name.endsWith(".jpg") } ?: emptyArray()).sortedByDescending { it.name }.map { Photo(file = it.absolutePath) }
@@ -578,13 +645,13 @@ object MyPhotos {
    * Anything else (HEIC, PNG, huge or rotated originals) is decoded, downscaled and re-encoded once.
    * Thumbnails and face/quality analysis happen afterwards on the background [Ingest] worker.
    */
-  fun store(ctx: Context, src: java.io.File): Stored {
+  fun store(ctx: Context, src: java.io.File, keepName: String? = null): Stored {
     val d = dir(ctx)
     synchronized(slots) { if (slots.get() < 0) slots.set(d.list()?.size ?: 0); if (slots.get() >= MAX_PHOTOS) return Stored(null, "The TV already has $MAX_PHOTOS photos. Delete some first."); slots.incrementAndGet() }
     var ok = false; var tmp: java.io.File? = null
     try {
       if (ctx.filesDir.usableSpace < 300L * 1024 * 1024) return Stored(null, "The TV is low on storage.")
-      val name = "${System.currentTimeMillis()}_${seq.incrementAndGet() % 1000}_${(100..999).random()}.jpg"
+      val name = keepName ?: "${System.currentTimeMillis()}_${seq.incrementAndGet() % 1000}_${(100..999).random()}.jpg"
       val out = java.io.File(d, name); tmp = java.io.File(d, ".$name.part")
       val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(src.path, o)
       val upright = try { android.media.ExifInterface(src.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) <= 1 } catch (_: Exception) { true }

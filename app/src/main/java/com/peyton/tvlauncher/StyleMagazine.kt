@@ -146,7 +146,7 @@ private fun MagazinePage(env: HomeEnv, items: List<StyleItem>, drv: FocusDriver,
     }
     Rule(0.8.dp, 0.dp)
     Row(Modifier.fillMaxWidth().padding(top = 5.dp)) {
-      T("OK opens  \u00B7  hold OK for options  \u00B7  \u2193 past the last entry for every app", 10.sp, color = InkSoft, family = Playfair)
+      T((if (st.kidsOn) "OK opens  \u00B7  " else "OK opens  \u00B7  hold OK for options  \u00B7  ") + "\u2193 past the last entry for every app", 10.sp, color = InkSoft, family = Playfair)
       Spacer(Modifier.weight(1f))
       T("\u2014 1 \u2014", 10.sp, color = InkSoft, family = Playfair)
     }

@@ -47,13 +47,18 @@ and enable **TV Launcher streaming buttons** only if you want branded buttons ha
 Android grants key filtering permission. The service handles recognized streaming keycodes and app buttons you set up yourself (never media, channel, number or color keys),
 does not request window content and keeps no key history. It passes through navigation, volume,
 power and unknown keys. Disable it if the TV starts skipping D-pad positions or volume stops repeating.
-Some firmware handles buttons before even this filter sees them. A mapping to a launcher menu works
-only in the launcher.
+Some firmware handles buttons before even this filter sees them. Double press, hold and
+the launcher menus work in other apps too (4.8). On the screensaver only the single press does.
 
-On Home, **Remote key test** lets you set a single action, a double press (280 ms window after release)
+**Remote key test** lets you set a single action, a double press (280 ms window after release)
 or a hold (550 ms). Select **Reset** to remove a gesture. Assign **TV inputs / HDMI** for a quick source
 picker. Adding a gesture delays the normal tap until release or the end of the double-press window.
 The test screen displays the button without triggering the shortcut.
+
+## Sleep timer (4.8)
+Press the Sleep timer card, the row under Settings → System, or a button assigned to **Sleep timer** to step through
+30, 60 and 90 minutes and off. It runs in the same optional service, because Android lets only that service turn the
+screen off. A message shows one minute before; any button then cancels it. Turning the TV off yourself clears the timer.
 
 ## What TV Launcher does (v4.5)
 * **Never swallows keys it doesn't use.** Only D-pad, OK/Enter, Back and Menu are ever consumed. Waking from ambient

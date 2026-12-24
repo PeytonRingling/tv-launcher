@@ -74,11 +74,27 @@ class MainActivity : ComponentActivity(), Actions {
       backdropKey = getSharedPreferences("launcher", MODE_PRIVATE).getString("backdropKey", null)
       st.backdrop = it; st.wallpaper = it
     }   // sharp wallpaper crossfades in over it
+    if (savedInstanceState == null) StreamingButtons.menuOf(intent)?.let { openKeyTarget(it, null) }   // a remote button started the launcher
     setContent { LauncherRoot(st, this) }
     window.decorView.doOnPreDraw {
-      st.drawMs = SystemClock.uptimeMillis() - createdAt
+      val drawn = SystemClock.uptimeMillis()
+      st.drawMs = drawn - createdAt
+      val born = android.os.Process.getStartUptimeMillis()
+      if (createdAt - born in 0L until 15_000L) st.processMs = drawn - born
       // Resume deferred work after traversal, outside the first draw.
       it.post { firstFrame.complete(Unit) }
+    }
+    @Suppress("DEPRECATION")
+    frames = FrameStats.attach(window, windowManager.defaultDisplay.refreshRate)
+    lifecycleScope.launch {
+      androidx.compose.runtime.snapshotFlow {
+        when {
+          st.ambient -> "Ambient"
+          st.screen != Screen.HOME -> st.screen.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+          st.allApps -> "All apps"
+          else -> "Home, ${st.layout.title}"
+        }
+      }.collect { FrameStats.screen(it) }
     }
     val filter = android.content.IntentFilter().apply {
       addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -107,13 +123,16 @@ class MainActivity : ComponentActivity(), Actions {
       override fun handleOnBackPressed() {
         when {
           st.ambient -> stopAmbient()
+          st.kidsPrompt -> st.kidsPrompt = false
+          st.kidsNewPin -> st.kidsNewPin = false
+          st.sleepOffer -> st.sleepOffer = false
           st.dockEdit != null -> st.dockEdit = null
           st.menuFor != null -> st.menuFor = null
           st.inputsOpen -> st.inputsOpen = false
           st.allApps -> st.allApps = false
           st.moving != null -> st.moving = null
           st.remotePick -> st.remotePick = false
-          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH) -> st.screen = Screen.SETTINGS
+          st.screen in setOf(Screen.LAYOUT, Screen.CARDS, Screen.CLOCK, Screen.PHONE_UPLOAD, Screen.MY_PHOTOS, Screen.UPDATE, Screen.WEATHER_ZIP, Screen.VERSE_KEY, Screen.REMOTE_KEYS, Screen.HEALTH, Screen.PHONE_SETTINGS, Screen.KIDS) -> st.screen = Screen.SETTINGS
           st.screen != Screen.HOME -> st.screen = Screen.HOME
           else -> st.homeTick++ // a launcher never "exits"; BACK just returns to the top
         }
@@ -137,7 +156,7 @@ class MainActivity : ComponentActivity(), Actions {
     // Background photo worker finished one photo → refresh thumbnails / ambient plan.
     Ingest.onDone = ingestDone
     loadPhotos()
-    lifecycleScope.launch { firstFrame.await(); weather.start() }
+    lifecycleScope.launch { firstFrame.await(); weather.start(); weather.startAlerts() }
     // Private builds only: move a compiled-in API.Bible key into private storage once (retries on network errors).
     if (BuildConfig.API_BIBLE_SEED.isNotEmpty()) lifecycleScope.launch {
       while (!st.verseKey) {
@@ -190,6 +209,7 @@ class MainActivity : ComponentActivity(), Actions {
           delay(5_000)
           val m = st.idleMinutes
           if (!st.ambient && m > 0 && SystemClock.uptimeMillis() - lastInput > m * 60_000L) startAmbient()
+          offerSleep()
         }
       }
     }
@@ -200,6 +220,7 @@ class MainActivity : ComponentActivity(), Actions {
     lastInput = SystemClock.uptimeMillis()
     RemoteShortcutService.launcherActive = hasWindowFocus()
     st.streamService = StreamingButtons.serviceOn(this)
+    st.screenReader = screenReaderOn(this)
     if (loadJob?.isActive != true && (!st.appsLoaded || dirtyApps || SystemClock.uptimeMillis() - lastScan > 300_000L)) reloadApps()
     if (trimmed) {
       trimmed = false
@@ -220,6 +241,7 @@ class MainActivity : ComponentActivity(), Actions {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     if (intent.action == Updater.ACTION_STATUS) { onInstallStatus(intent); return }
+    StreamingButtons.menuOf(intent)?.let { stopAmbient(); gestures.cancel(); openKeyTarget(it, null); return }
     if (intent.action == Intent.ACTION_MAIN) {
       // onNewIntent runs before onResume when HOME brings the launcher back from an app.
       val inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -332,7 +354,7 @@ class MainActivity : ComponentActivity(), Actions {
   /** A streaming button with nothing to open says why; a second press within 6 s goes straight to choosing its app. */
   private fun offerSetup(event: KeyEvent): Boolean {
     val code = event.keyCode
-    if (!st.appKeysOn || !RemoteKeys.isStreamingButton(code)) return false
+    if (st.kidsOn || !st.appKeysOn || !RemoteKeys.isStreamingButton(code)) return false
     val id = RemoteKeys.ButtonId.of(code, event.scanCode) ?: return false
     feedback?.cancel()
     if (id == offered && lastInput - offeredAt < 6_000L) {
@@ -355,10 +377,12 @@ class MainActivity : ComponentActivity(), Actions {
 
   /** A remote app button that reached the launcher: open its app (or All apps / Settings). */
   private fun openKeyTarget(t: String, resolved: Intent?) {
+    if (!Kids.allows(Prefs(this).sp, t)) { st.unlocked(); return }
     when (t) {
       RemoteKeys.ALL_APPS -> { st.goHome(false); st.allApps = true }
       RemoteKeys.INPUTS -> { st.goHome(false); st.inputsOpen = true }
       RemoteKeys.SETTINGS -> systemSettings()
+      RemoteKeys.SLEEP -> sleepTimer()
       else -> {
         // A package upgrade may have changed the cached launcher activity.
         if ((resolved != null && start(resolved)) || Apps.intentFor(this, t)?.let { start(it) } == true)
@@ -381,7 +405,7 @@ class MainActivity : ComponentActivity(), Actions {
   // ------------------------------------------------------------ Actions
 
   override fun startAmbient() {
-    st.menuFor = null; st.inputsOpen = false; st.moving = null; st.allApps = false
+    st.menuFor = null; st.inputsOpen = false; st.moving = null; st.allApps = false; st.kidsPrompt = false; st.sleepOffer = false
     st.ambient = true
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     ambientJob?.cancel()
@@ -398,6 +422,7 @@ class MainActivity : ComponentActivity(), Actions {
   }
 
   override fun launch(app: AppEntry) {
+    if (st.kidsOn && app.pkg !in st.kidsApps) { st.unlocked(); return }
     val i = shortcutIntent(app) ?: Apps.launchIntent(this, app)
     if (i != null && (start(i) || Apps.intentFor(this, app.pkg)?.let { start(it) } == true)) launched(app.pkg, app.label)
     else Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
@@ -429,19 +454,23 @@ class MainActivity : ComponentActivity(), Actions {
   private val dailyPhoto by lazy { DailyPhoto(this, st) }
 
   override fun appInfo(app: AppEntry) {
+    if (!st.unlocked()) return
     start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.pkg, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
   }
 
   override fun remoteSettings() {
+    if (!st.unlocked()) return
     if (!start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) systemSettings()
   }
 
   override fun systemSettings() {
+    if (!st.unlocked()) return
     if (!start(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
       Toast.makeText(this, "Settings unavailable", Toast.LENGTH_SHORT).show()
   }
 
   override fun homeSettings() {
+    if (!st.unlocked()) return
     val ok = start(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     if (!ok) Toast.makeText(this, "Google TV hides this screen. Use the adb steps in the README to make TV Launcher the default.", Toast.LENGTH_LONG).show()
   }
@@ -492,7 +521,10 @@ class MainActivity : ComponentActivity(), Actions {
     }
   }
 
+  private var frames: android.view.Window.OnFrameMetricsAvailableListener? = null
+
   override fun onDestroy() {
+    frames?.let { runCatching { window.removeOnFrameMetricsAvailableListener(it) } }
     unregisterReceiver(packages)
     updateServer.stop()
     if (Ingest.onDone === ingestDone) Ingest.onDone = null
@@ -610,12 +642,14 @@ class MainActivity : ComponentActivity(), Actions {
     super.onStart()
     if (st.screen == Screen.PHONE_UPLOAD) startPhotoServer()
     if (st.screen == Screen.VERSE_KEY) startKeyServer()
+    if (st.screen == Screen.PHONE_SETTINGS) startPhoneServer()
     if (st.screen == Screen.UPDATE) startUpdateServer()
   }
 
   override fun onStop() {
     stopPhotoServerNow()   // never leave the server running in the background
     closeKeyServer()
+    stopPhoneServer()
     // Keep the update server only while the system install prompt is covering us, so the phone sees the result.
     if (st.update?.phase != UpdatePhase.CONFIRM && st.update?.phase != UpdatePhase.INSTALLING) stopUpdateServer()
     super.onStop()
@@ -759,6 +793,73 @@ class MainActivity : ComponentActivity(), Actions {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------ set up from phone: edit, back up, restore
+
+  private var phoneServer: PhotoServer? = null
+  private var phoneStarting = false
+  private var phoneGen = 0
+
+  /** Runs [block] on the main thread and waits for it (the caller is a server thread). */
+  private fun <R> onMain(block: () -> R): R {
+    val task = java.util.concurrent.FutureTask(block)
+    runOnUiThread(task)
+    return task.get(10, java.util.concurrent.TimeUnit.SECONDS)
+  }
+
+  private val phoneHooks = object : PhoneHooks {
+    override fun state() = onMain { PhoneEdit.state(st) }.put("diag", LauncherHealth.report(this@MainActivity, st)).toString()
+    override fun save(o: org.json.JSONObject) = onMain {
+      val wall = st.wallpaperChoice
+      PhoneEdit.save(st, o).also { if (st.wallpaperChoice != wall) wallpaperChanged() }
+    }
+    override fun restoreSettings(o: org.json.JSONObject): String? {
+      Backup.apply(Prefs(this@MainActivity).sp, o)?.let { return it }
+      onMain { st.reload(); wallpaperChanged() }
+      return null
+    }
+    override fun onProgress(message: String, done: Boolean) = runOnUiThread {
+      st.phoneUi = st.phoneUi?.copy(message = message, ok = done)
+      if (done || message.contains("photo")) refreshMine()
+    }
+  }
+
+  override fun startPhoneServer() {
+    if (phoneServer != null || phoneStarting) return
+    phoneStarting = true
+    val gen = phoneGen
+    lifecycleScope.launch(kotlinx.coroutines.NonCancellable) {
+      val (srv, ip) = withContext(Dispatchers.IO) { PhotoServer.startPhone(this@MainActivity, phoneHooks) to PhotoServer.lanAddress() }
+      if (gen == phoneGen) phoneStarting = false
+      if (gen != phoneGen || st.screen != Screen.PHONE_SETTINGS) { withContext(Dispatchers.IO) { srv?.stop() }; return@launch }
+      st.phoneUi = when {
+        srv == null -> PhoneUi(error = "Couldn't start sharing on this TV (ports 8765-8775 busy).")
+        ip == null -> { srv.stop(); PhoneUi(error = "The TV isn't connected to a network.") }
+        else -> { phoneServer = srv; PhoneUi("http://$ip:${srv.listeningPort}/${srv.pin}", srv.pin) }
+      }
+    }
+  }
+
+  override fun stopPhoneServer() { phoneGen++; phoneStarting = false; phoneServer?.stop(); phoneServer = null; st.phoneUi = null }
+
+  override fun sleepTimer() = say(SleepTimer.cycle())
+  override fun startSleep(minutes: Int) = say(SleepTimer.start(minutes))
+  private fun say(text: String) {
+    feedback?.cancel()
+    feedback = Toast.makeText(this, text, Toast.LENGTH_LONG).also { it.show() }
+  }
+
+  /** Night mode's optional question, once a night and only over an idle Home, never over something being used. */
+  private fun offerSleep() {
+    val now = java.time.LocalDateTime.now()
+    if (!st.night.offerSleep || !st.night.active(now) || !SleepTimer.available || SleepTimer.deadline != 0L) return
+    if (st.ambient || st.screen != Screen.HOME || st.allApps || st.menuFor != null || st.inputsOpen || st.dockEdit != null || st.moving != null || st.kidsPrompt) return
+    if (SystemClock.uptimeMillis() - lastInput < 4_000L) return
+    val sp = Prefs(this).sp; val night = st.night.night(now).toEpochDay()
+    if (sp.getLong("nightOffered", 0L) == night) return
+    sp.edit().putLong("nightOffered", night).apply()
+    st.sleepOffer = true
   }
 
   private fun closeKeyServer() { keyGen++; keyStarting = false; keyServer?.stop(); keyServer = null }

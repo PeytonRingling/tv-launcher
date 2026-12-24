@@ -1,12 +1,12 @@
 # AGENTS.md: TV Launcher ("Glass Dock", com.peyton.tvlauncher)
 
-Kotlin + Jetpack Compose home-screen app for Peyton's Hisense Google TV (D-pad only). Development version **4.7, versionCode 23**. See app/build.gradle.kts for current defaults.
+Kotlin + Jetpack Compose home-screen app for Peyton's Hisense Google TV (D-pad only). Development version **4.9, versionCode 26**. See app/build.gradle.kts for current defaults.
 
 ## Build / test
 ```bash
 ./gradlew test                       # Robolectric unit + screenshot tests (renders to screens/, git-ignored)
 ./gradlew testDebugUnitTest          # same, debug variant only
-./gradlew assembleRelease -Pvc=23 -Pvn=4.7   # release APK -> app/build/outputs/apk/release/app-release.apk
+./gradlew assembleRelease -Pvc=26 -Pvn=4.9   # release APK -> app/build/outputs/apk/release/app-release.apk
 tools/make-testapks.sh               # regenerate git-ignored testapks/ fixtures for UpdaterE2ETest (skipped if absent)
 ```
 Needs JDK 17+ and an Android SDK with platform 34 and build-tools 34.0.0 (`local.properties` `sdk.dir=…` or `ANDROID_HOME`).
@@ -32,6 +32,8 @@ Needs JDK 17+ and an Android SDK with platform 34 and build-tools 34.0.0 (`local
 * Preferred: GitHub Releases. `tools/release.sh <vc> <vn>` builds + verifies; add `--publish` to create the release. Tag `v<vn>`,
   asset `tv-launcher-v<vn>-vc<vc>.apk` (the app parses this name). The TV installs it from Settings → System → Update launcher.
   The script also fails if any location value ended up in the APK.
+* Without a local key: the user runs **Actions → Publish TV Launcher** themself (`signed-build.yml`). `test` posts a pre-release of any
+  branch, `release` publishes `main`. Version comes from `app/build.gradle.kts`, notes from the matching README section.
 * Fallback: upload `TV Launcher v<x.y>.apk` to Peyton's Google Drive; he installs it with the QR updater on the same screen.
 * Publishing a release, uploading or sending anything needs his approval.
 * Updater code: `GitHubReleases.kt` (API client, pure parsing/error mapping), `Updater.kt` (verification + PackageInstaller,

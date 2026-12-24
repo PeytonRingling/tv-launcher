@@ -131,7 +131,7 @@ fun ConsoleHome(env: HomeEnv) {
             T(if (item.kind == StyleItem.Kind.APP) "\u25B6  Open" else "\u25B6  Go", 14.sp, weight = FontWeight.Bold, color = Color(0xFF07090C), family = SpaceGrotesk)
           }
           Spacer(Modifier.width(10.dp))
-          if (item.app != null) Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+          if (item.app != null && !env.st.kidsOn) Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF)).padding(horizontal = 16.dp, vertical = 8.dp)) {
             T("\u2261  Hold OK for options", 14.sp, weight = FontWeight.Bold, family = SpaceGrotesk)
           }
         }

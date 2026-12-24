@@ -132,6 +132,111 @@ class RemoteKeysActivityTest {
     }
   }
 
+  private val main get() = shadowOf(android.os.Looper.getMainLooper())
+  private fun service(block: (RemoteShortcutService) -> Unit) {
+    val c = Robolectric.buildService(RemoteShortcutService::class.java).create()
+    RemoteShortcutService.launcherActive = false
+    try { block(c.get()) } finally { c.destroy() }
+  }
+  private fun RemoteShortcutService.key(action: Int, code: Int, repeat: Int = 0) = routeButton(KeyEvent(0, 0, action, code, repeat))
+  private fun RemoteShortcutService.tap(code: Int) { assertTrue(key(KeyEvent.ACTION_DOWN, code)); assertTrue(key(KeyEvent.ACTION_UP, code)) }
+
+  @Test fun gesturesWorkInOtherApps() = service { s ->
+    val id = RemoteKeys.ButtonId("k265")
+    LauncherState(Prefs(ctx)).apply { bindGesture(id, "Double press", RemoteKeys.ALL_APPS); bindGesture(id, "Hold", RemoteKeys.SETTINGS) }
+    val app = shadowOf(ctx)
+    s.tap(265); assertNull(app.nextStartedActivity)
+    main.idleFor(java.time.Duration.ofMillis(300))
+    assertEquals(netflix, app.nextStartedActivity?.component); assertNull(app.nextStartedActivity)
+    s.tap(265); s.tap(265); main.idleFor(java.time.Duration.ofMillis(700))
+    assertEquals(RemoteKeys.ALL_APPS, StreamingButtons.menuOf(app.nextStartedActivity)); assertNull(app.nextStartedActivity)
+    assertTrue(s.key(KeyEvent.ACTION_DOWN, 265))
+    main.idleFor(java.time.Duration.ofMillis(600))
+    assertEquals(android.provider.Settings.ACTION_SETTINGS, app.nextStartedActivity?.action)
+    // Settings came to the front while the button was still down: its repeats and release must not reach it.
+    assertTrue(s.key(KeyEvent.ACTION_DOWN, 265, 5)); assertTrue(s.key(KeyEvent.ACTION_UP, 265))
+    main.idleFor(java.time.Duration.ofMillis(700)); assertNull(app.nextStartedActivity)
+  }
+
+  @Test fun menuIntentOpensAllAppsOnlyForKnownMenus() {
+    fun menu(t: String) = Intent(StreamingButtons.ACTION_MENU).setClass(ctx, MainActivity::class.java).putExtra(StreamingButtons.EXTRA_MENU, t)
+    val c = Robolectric.buildActivity(MainActivity::class.java, menu(RemoteKeys.ALL_APPS)).setup()
+    assertTrue(c.get().st.allApps)
+    c.newIntent(menu(RemoteKeys.INPUTS)); assertTrue(c.get().st.inputsOpen); assertFalse(c.get().st.allApps)
+    c.get().st.inputsOpen = false
+    c.newIntent(menu("com.netflix.ninja")); assertFalse(c.get().st.inputsOpen); assertNull(shadowOf(c.get()).nextStartedActivity)
+    c.pause().stop().destroy()
+  }
+
+  @Test fun sleepTimerTurnsTheTvOffAndCanBeCanceled() {
+    assertTrue(SleepTimer.cycle().contains("Turn on Settings")); assertEquals(0L, SleepTimer.deadline)
+    val off = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+    service { s ->
+      val actions = shadowOf(s as android.accessibilityservice.AccessibilityService).globalActionsPerformed
+      SleepTimer.attach(s)
+      SleepTimer.cycle(); assertEquals(30, SleepTimer.minutesLeft())
+      SleepTimer.cycle(); assertEquals(60, SleepTimer.minutesLeft())
+      SleepTimer.cycle(); assertEquals(90, SleepTimer.minutesLeft())
+      SleepTimer.cycle(); assertEquals(0, SleepTimer.minutesLeft())
+      SleepTimer.cycle()
+      SleepTimer.onButton(); assertEquals("a press before the warning keeps it", 30, SleepTimer.minutesLeft())
+      main.idleFor(java.time.Duration.ofSeconds(29 * 60 + 5)); assertTrue(off !in actions)
+      SleepTimer.onButton(); assertEquals(0, SleepTimer.minutesLeft())
+      main.idleFor(java.time.Duration.ofMinutes(5)); assertTrue(off !in actions)
+      SleepTimer.cycle(); main.idleFor(java.time.Duration.ofMinutes(31))
+      assertEquals(1, actions.count { it == off }); assertEquals(0L, SleepTimer.deadline)
+      SleepTimer.cycle(); ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); main.idle()
+      assertEquals("turned off by hand", 0L, SleepTimer.deadline)
+      SleepTimer.cycle()
+    }
+    assertFalse(SleepTimer.available); assertEquals(0L, SleepTimer.deadline)
+  }
+
+  /** The whole "Set up from phone" path on the real activity: edits and a restore from a server thread reach the live state. */
+  @Test fun phoneSettingsReachTheActivity() {
+    org.junit.Assume.assumeTrue("needs a LAN address", PhotoServer.lanAddress() != null)
+    val c = Robolectric.buildActivity(MainActivity::class.java).setup(); val a = c.get()
+    fun until(ok: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!ok() && System.currentTimeMillis() < end) { main.idle(); Thread.sleep(10) }; assertTrue(ok()) }
+    a.st.screen = Screen.PHONE_SETTINGS; a.startPhoneServer(); until { a.st.phoneUi?.url != null }
+    val base = a.st.phoneUi!!.url!!
+    fun req(path: String, body: ByteArray? = null): ByteArray {
+      val f = java.util.concurrent.CompletableFuture.supplyAsync {
+        val h = java.net.URL(base + path).openConnection() as java.net.HttpURLConnection
+        if (body != null) { h.requestMethod = "POST"; h.doOutput = true; h.setFixedLengthStreamingMode(body.size); h.outputStream.use { it.write(body) } }
+        h.inputStream.readBytes()
+      }
+      until { f.isDone }; return f.get()
+    }
+    assertTrue(org.json.JSONObject(req("/state").decodeToString()).has("dock"))
+    val options = org.json.JSONObject(req("/state").decodeToString()); assertTrue(options.getString("diag").contains("App list refresh")); assertTrue(options.getJSONArray("options").length() > 10)
+    req("/save", """{"options":{"layout":"SIDE_RAIL"},"note":"From phone","title":"","date":"","yearly":true,"dock":["com.netflix.ninja"]}""".toByteArray())
+    assertEquals("From phone", a.st.note); assertEquals("com.netflix.ninja", a.st.favorites.first()); assertEquals(HomeLayout.SIDE_RAIL, a.st.layout)
+    val zip = req("/backup"); a.st.changeNote("changed since")
+    req("/restore", zip); until { a.st.phoneUi?.ok == true && a.st.phoneUi?.message == "Settings restored." }
+    assertEquals("From phone", a.st.note)
+    a.st.screen = Screen.SETTINGS; a.stopPhoneServer()
+    assertNull(a.st.phoneUi); c.pause().stop().destroy()
+  }
+
+  @Test fun kidsModeLocksButtonsAndSettings() {
+    val a = activity(); val disney = "com.disney.disneyplus"
+    a.st.bindKey(RemoteKeys.ButtonId("s333"), RemoteKeys.SETTINGS)
+    a.st.toggleKidsApp(disney); a.st.setKidsPin("1234"); a.st.startKids()
+    fun asks() { assertTrue(a.st.kidsPrompt); assertNull(shadowOf(a).nextStartedActivity); a.st.kidsPrompt = false }
+    press(a, KeyEvent.KEYCODE_STEM_1, 470); asks()                                    // Netflix isn't allowed
+    press(a, KeyEvent.KEYCODE_UNKNOWN, 333); asks()                                   // Android settings
+    a.systemSettings(); asks(); a.homeSettings(); asks(); a.remoteSettings(); asks()
+    a.st.inputsOpen = true; assertFalse(a.st.inputsOpen); asks()
+    a.st.screen = Screen.PHONE_SETTINGS; assertEquals(Screen.HOME, a.st.screen); asks()
+    enterDockEdit(a.st); assertNull(a.st.dockEdit); asks()
+    // From another app: the button service opens nothing either, and it survives a restart.
+    assertTrue(StreamingButtons.open(ctx, "com.netflix.ninja")); assertNull(shadowOf(ctx).nextStartedActivity)
+    assertTrue(LauncherState(Prefs(ctx)).kidsOn)
+    a.st.toggleKidsApp("com.netflix.ninja"); press(a, KeyEvent.KEYCODE_STEM_1, 470)
+    assertEquals("com.netflix.ninja", shadowOf(a).nextStartedActivity?.component?.packageName)
+    assertNull(a.st.unlockKids("1234")); a.systemSettings(); assertNotNull(shadowOf(a).nextStartedActivity)
+  }
+
   @Test fun netflixButtonOpensNetflix() {
     val a = activity()
     assertEquals(true to true, press(a, KeyEvent.KEYCODE_STEM_1, 470))
